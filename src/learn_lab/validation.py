@@ -53,11 +53,18 @@ Split = tuple[np.ndarray, np.ndarray]
 
 
 def _r2(measured: np.ndarray, predicted: np.ndarray) -> float:
-    residual = np.sum((measured - predicted) ** 2, axis=0)
-    spread = np.sum((measured - measured.mean(axis=0)) ** 2, axis=0)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        per = np.where(spread > 0, 1 - residual / spread, np.where(residual > 0, 0.0, 1.0))
-    return float(np.mean(per))
+    varying = np.any(measured != measured[:1], axis=0)
+    per = np.all(measured == predicted, axis=0).astype(float)
+    if varying.any():
+        m, p = measured[:, varying], predicted[:, varying]
+        # A shared power of two per output cancels from the ratio without rounding the input significands.
+        _, exponents = np.frexp(np.maximum(np.abs(m).max(axis=0), np.abs(p).max(axis=0)))
+        with np.errstate(under='ignore', divide='raise'):
+            m, p = np.ldexp(m, -exponents), np.ldexp(p, -exponents)
+            residual = np.sum((m - p) ** 2, axis=0)
+            spread = np.sum((m - m.mean(axis=0)) ** 2, axis=0)
+            per[varying] = 1 - residual / spread
+    return float(np.sum(per / per.size))
 
 
 _SCORERS: Final[dict[str, Callable[[np.ndarray, np.ndarray], float]]] = {

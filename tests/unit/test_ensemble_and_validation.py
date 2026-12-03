@@ -80,11 +80,32 @@ def test_score_names_values_that_cannot_be_read_as_numeric_rows(measured, predic
         score('rmse', measured, predicted)
 
 
-@pytest.mark.parametrize('metric', ['mse', 'r2'])
-def test_a_metric_must_not_silently_use_overflowed_sums(metric) -> None:
-    # Finite observations can still overflow squared residuals and R2's reference spread.
-    with pytest.raises(Refused, match=rf'{metric}.*rescale'):
-        score(metric, [-1e200, 1e200], [1e200, -1e200])
+def test_a_genuinely_unrepresentable_mse_is_refused() -> None:
+    with pytest.raises(Refused, match='mse.*rescale'):
+        score('mse', [-1e200, 1e200], [1e200, -1e200])
+
+
+@pytest.mark.parametrize('scale', [1e-200, 1.0, 1e200])
+def test_r2_is_scale_invariant_when_the_squared_terms_are_not_representable(scale: float) -> None:
+    # Swapping the two predictions gives residual sum of squares 8*a**2 and spread 2*a**2.
+    assert score('r2', [-scale, scale], [scale, -scale]) == pytest.approx(-3.0)
+
+
+def test_r2_preserves_each_outputs_scale_and_the_constant_output_policy() -> None:
+    measured = [[-1e-200, -1e200, 1e300], [1e-200, 1e200, 1e300]]
+    predicted = [[1e-200, -1e200, -1e300], [-1e-200, 1e200, -1e300]]
+    assert score('r2', measured, predicted) == pytest.approx((-3.0 + 1.0 + 0.0) / 3)
+
+
+def test_r2_refuses_when_the_residual_to_spread_ratio_itself_overflows() -> None:
+    with pytest.raises(Refused, match='r2.*rescale'):
+        score('r2', [-1e-200, 1e-200], [-1e200, 1e200])
+
+
+def test_r2_averages_finite_scores_without_overflowing_their_unscaled_sum() -> None:
+    measured = [[-1.0, -1.0], [1.0, 1.0]]
+    predicted = [[-1e154, -1e154], [1e154, 1e154]]
+    assert score('r2', measured, predicted) == pytest.approx(-1e308)
 
 
 def test_score_keeps_single_output_vectors_and_column_matrices_interchangeable() -> None:

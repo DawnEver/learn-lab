@@ -84,6 +84,7 @@ _MECHANISMS: Final = {
             'WRITES-STAY-IN-THE-TREE',
             'SUBAGENT-NO-PUSH',
             'WORKTREES-STAY-INSIDE',
+            'WORKTREES-DO-NOT-NEST',
             'REPORTS-LIVE-IN-MEMORY',
             'INJECTED-TEXT-IS-PROGRESSIVE',
             # The guard refuses a raw recursive delete, and its

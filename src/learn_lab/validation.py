@@ -2,8 +2,8 @@
 
 * :func:`folds` -- k test folds partitioning ``0..n-1``: contiguous (the first ``n % k`` one point
   larger) without a seed, a seeded permutation of the same sizes with one.
-* :func:`kfold` -- the ``(train, test)`` split of each of those folds; :func:`region` -- the split holding out
-  exactly the rows inside a declared box of the input domain (a design region the fit never sees).
+* :func:`kfold` -- the ``(train, test)`` splits over rows or whole declared groups; :func:`region` -- the split
+  holding out exactly the rows inside a declared box of the input domain (a design region the fit never sees).
 * :func:`split_scores` -- per split, the model fitted on its train rows and scored on its test rows (held out)
   and on its train rows (in sample): an overfit model shows the gap.
 * :func:`cross_validate` -- every point predicted by the model fitted on the other folds.
@@ -101,10 +101,39 @@ def folds(n: int, k: int, *, seed: int | None = None) -> tuple[np.ndarray, ...]:
     return tuple(order[edges[i] : edges[i + 1]] for i in range(k))
 
 
-def kfold(n: int, k: int, *, seed: int | None = None) -> tuple[Split, ...]:
-    """The ``(train, test)`` split of each of :func:`folds` ``(n, k, seed=seed)``; the tests partition ``0..n-1``."""
+def kfold(n: int, k: int, *, seed: int | None = None, groups: object | None = None) -> tuple[Split, ...]:
+    """Partition ``0..n-1`` into ``(train, test)`` splits, keeping all rows of each group together.
+
+    Without *groups*, split rows as in :func:`folds`. Otherwise supply one nonempty string or one
+    integer identifier per row, all of the same type category. Folds balance the count of distinct
+    groups, not their row sizes. The seed permutes the sorted group identifiers, not the snapshots.
+    """
+    if groups is None:
+        tests = folds(n, k, seed=seed)
+    else:
+        labels = np.asarray(groups, dtype=object)
+        if labels.shape != (n,):
+            refuse(f'grouped validation needs one group identifier per row ({n}), got {labels.shape}')
+        strings = integers = False
+        for label in labels:
+            if isinstance(label, str):
+                if not label.strip():
+                    refuse('group identifiers must be nonempty strings')
+                strings = True
+            elif isinstance(label, (int, np.integer)) and not isinstance(label, (bool, np.bool_)):
+                integers = True
+            else:
+                refuse('group identifiers must be strings or integers')
+        if strings and integers:
+            refuse('group identifiers must be all strings or all integers, not a mixture')
+        unique, inverse = np.unique(labels, return_inverse=True)
+        if not 2 <= k <= len(unique):
+            refuse(
+                f'grouped validation cannot make {k} folds from {len(unique)} distinct groups; choose 2 to that count'
+            )
+        tests = tuple(np.flatnonzero(np.isin(inverse, ids)) for ids in folds(len(unique), k, seed=seed))
     everything = np.arange(n)
-    return tuple((np.setdiff1d(everything, test), test) for test in folds(n, k, seed=seed))
+    return tuple((np.setdiff1d(everything, test), test) for test in tests)
 
 
 def region(x: object, lower: object, upper: object) -> Split:
@@ -168,17 +197,19 @@ def cross_validate(
     k: int = 5,
     seed: int | None = None,
     domain: BoxEnvelope | None = None,
+    groups: object | None = None,
 ) -> Prediction:
     """Each point's prediction by *surrogate* fitted on the other folds (with the variance when it gives one).
 
     Every fold is fitted in ONE envelope -- *domain*, else the box all rows span -- so a held-out row is
-    never out of its fold's domain merely because it was the extreme one.
+    never out of its fold's domain merely because it was the extreme one. With *groups*, every prediction
+    is from a fit that saw no row of its group (see :func:`kfold`).
     """
     x, y, envelope = training_data(x, y, domain)
     want = 'variance' in surrogate.gives
     mean = np.empty_like(y)
     var = np.empty_like(y) if want else None
-    for train, test in kfold(len(x), k, seed=seed):
+    for train, test in kfold(len(x), k, seed=seed, groups=groups):
         p = surrogate.fit(x[train], y[train], domain=envelope).predict(x[test], variance=want)
         mean[test] = p.mean
         if want:

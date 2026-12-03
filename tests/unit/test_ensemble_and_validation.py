@@ -188,6 +188,18 @@ def test_validation_names_nonfinite_variance(variance) -> None:
         conformal([1, 2], prediction, coverage=0.5)
 
 
+@pytest.mark.parametrize(
+    ('count', 'coverage', 'expected'),
+    [(3, 1e-12, 1.0), (3, 0.5, 2.0), (3, np.nextafter(0.5, 1.0), 3.0), (99, 0.14, 14.0)],
+)
+def test_conformal_does_not_round_away_a_positive_or_just_crossed_rank(
+    count: int, coverage: float, expected: float
+) -> None:
+    scores = np.arange(1.0, count + 1)[:, None]
+    interval = conformal(scores, Prediction(np.zeros_like(scores)), coverage=coverage)
+    assert interval.quantile[0] == expected
+
+
 def test_conformal_refuses_an_unrepresentable_quantile_not_a_guaranteed_interval() -> None:
     with pytest.raises(Refused, match='conformal.*quantile.*finite'):
         conformal([1e308], Prediction([[-1e308]]), coverage=0.5)

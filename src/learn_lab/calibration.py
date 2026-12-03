@@ -37,10 +37,6 @@ from learn_lab.validity import BoxEnvelope
 
 __all__ = ['ConformalInterval', 'IntervalReport', 'conformal', 'jackknife', 'split_conformal']
 
-#: Dimensionless slack on the rank ``(n + 1) c``: ``0.9 * 10`` is ``9.000000000000002`` in floating point, and
-#: a rank that rounds up past an exact integer would demand one more row than the definition does.
-_ROUNDING = 1e-9
-
 
 def _coverage(coverage: float) -> float:
     if not 0 < coverage < 1:
@@ -116,9 +112,13 @@ def conformal(measured: object, prediction: Prediction, *, coverage: float) -> C
     coverage = _coverage(coverage)
     m, mean = _observation_pair(measured, prediction.mean)
     n = len(m)
-    rank = int(np.ceil((n + 1) * coverage - _ROUNDING))
+    base = int((n + 1) * coverage)
+    # Compare in probability space: the product can round on either side of an integer.
+    # Do not subtract a fixed epsilon, which can erase a positive rank or a crossed boundary.
+    rank = base + int(coverage > base / (n + 1))
     if rank > n:
-        least = int(np.ceil(coverage / (1 - coverage) - _ROUNDING))
+        base = int(coverage / (1 - coverage))
+        least = base + int(coverage > base / (base + 1))
         refuse(f'a {coverage} conformal interval needs at least {least} rows, got {n}')
     spread = _spread(prediction)
     with np.errstate(over='ignore', under='ignore'):

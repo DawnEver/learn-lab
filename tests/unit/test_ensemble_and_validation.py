@@ -20,7 +20,7 @@ from sklearn.model_selection import KFold
 from learn_lab.errors import Refused
 from learn_lab.models.response import Ensemble, GaussianProcess, NearestNeighbors, Polynomial
 from learn_lab.protocol import Prediction
-from learn_lab.validation import SCORES, calibration, cross_validate, folds, score
+from learn_lab.validation import SCORES, calibration, cross_validate, folds, kfold, score
 from learn_lab.validity import BoxEnvelope
 
 _SKLEARN = {
@@ -72,6 +72,48 @@ def test_shuffled_folds_partition_the_points_and_the_seed_fixes_them() -> None:
     assert np.array_equal(np.sort(np.concatenate(a)), np.arange(23))
     assert all(np.array_equal(p, q) for p, q in zip(a, folds(23, 4, seed=1), strict=True))
     assert not all(np.array_equal(p, q) for p, q in zip(a, folds(23, 4, seed=2), strict=True))
+
+
+def test_grouped_folds_hold_out_whole_units_using_distinct_group_count() -> None:
+    groups = np.array(['c', 'b', 'a', 'c', 'e', 'a', 'd', 'c'])
+    actual = kfold(len(groups), 3, seed=17, groups=groups)
+    names = sorted(set(groups))
+    expected = [
+        np.array([row for row, name in enumerate(groups) if name in {names[i] for i in folded}])
+        for folded in folds(len(names), 3, seed=17)
+    ]
+    for (train, test), held in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(test, held)
+        np.testing.assert_array_equal(train, np.setdiff1d(np.arange(len(groups)), held))
+        assert set(groups[train]).isdisjoint(groups[test])
+    np.testing.assert_array_equal(np.sort(np.concatenate([test for _, test in actual])), np.arange(len(groups)))
+
+
+@pytest.mark.parametrize(
+    ('groups', 'reason'),
+    [
+        (['a', 'b'], 'one group.*row'),
+        ([['a'], ['b'], ['c'], ['d']], 'one group.*row'),
+        (['a', 'a', 'b', 'b'], '3 folds.*2 distinct groups'),
+        (['a', 'b', '', 'd'], 'group.*nonempty'),
+        ([1, 2, 3, np.nan], 'group.*identifiers'),
+        (['1', 1, 2, 3], 'group.*all.*strings.*integers'),
+    ],
+)
+def test_grouped_folds_refuse_a_bad_unit_assignment(groups, reason) -> None:
+    with pytest.raises(Refused, match=reason):
+        kfold(4, 3, groups=groups)
+
+
+def test_cross_validation_cannot_memorize_another_snapshot_of_the_held_unit() -> None:
+    unit = np.tile(np.arange(4), 2)
+    inputs = unit[:, None].astype(float)
+    targets = (10.0 + unit)[:, None]
+    model = NearestNeighbors(k=1)
+    row_predictions = cross_validate(model, inputs, targets, k=2).mean
+    grouped_predictions = cross_validate(model, inputs, targets, k=2, groups=unit).mean
+    np.testing.assert_array_equal(row_predictions, targets)
+    assert np.all(grouped_predictions != targets)
 
 
 def test_cross_validation_predicts_every_point_from_the_other_folds(data) -> None:

@@ -56,7 +56,6 @@ _MECHANISMS: Final = {
     'PR-HEAD-IS-CURRENT': (TestPath('pyproject.toml'),),
     # The PR-flow rows are the forge's own admission and carry
     # steps (dev_lab.dev.pradmit, dev_lab.dev.forgecarry) over the same declared integrator table.
-    'ONE-SESSION-ONE-PR': (TestPath('pyproject.toml'),),
     'NO-STACKED-PRS': (TestPath('pyproject.toml'),),
     'DOCS-ONLY-CARRIES': (TestPath('pyproject.toml'),),
     # Three more PR-flow rows of the forge's own admission over
@@ -72,10 +71,9 @@ _MECHANISMS: Final = {
         TestPath('pyproject.toml'),
         TestPath('tests/architecture/test_the_ci_workflow_is_rendered.py'),
     ),
-    # Adopted 2026-11-26 with the adopt-dev-lab-learn relock: verify's family checks read pyproject's
-    # [tool.dev_lab.placement.layout] (the tree and its formats) and [tool.dev_lab.env] (no read outside an entry).
-    'DECLARED-LAYOUT': (TestPath('pyproject.toml'),),
-    'ONE-FORMAT-PER-NEED': (TestPath('pyproject.toml'),),
+    # Verify reads layout.toml for the tree and its formats, and [tool.dev_lab.env] for environment reads.
+    'DECLARED-LAYOUT': (TestPath('layout.toml'),),
+    'ONE-FORMAT-PER-NEED': (TestPath('layout.toml'),),
     'ENV-IS-READ-ONCE': (TestPath('pyproject.toml'),),
     # The agent guard ships in every family repo; the rendered
     # `.claude/hooks/deny-rules.json` refuses these, each by its own rule, and the test pins it live.

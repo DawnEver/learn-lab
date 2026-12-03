@@ -74,6 +74,12 @@ def test_library_states_must_have_distinct_names(names) -> None:
         Library(names, ('term',), (Monomial((0,)),))
 
 
+@pytest.mark.parametrize('degree', [0, 1])
+def test_polynomial_library_refuses_a_non_string_state_before_naming_terms(degree) -> None:
+    with pytest.raises(Refused, match='state variables.*distinct nonempty names'):
+        polynomial_library(('speed', None), degree=degree)
+
+
 @pytest.mark.parametrize('factor', [-1, 2, 0.5, True])
 def test_library_refuses_an_invalid_monomial_binding_by_term_and_factor(factor) -> None:
     with pytest.raises(Refused, match=r"'rate_term'.*factor.*zero-based"):

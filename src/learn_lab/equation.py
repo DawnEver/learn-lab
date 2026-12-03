@@ -61,10 +61,8 @@ class Library:
     terms: tuple[Callable[[np.ndarray], np.ndarray], ...]
 
     def __post_init__(self) -> None:
+        _require_named_states(self.variables)
         width = len(self.variables)
-        unnamed = any(not isinstance(name, str) or not name.strip() for name in self.variables)
-        if unnamed or len(set(self.variables)) != width:
-            refuse(f'library state variables need distinct nonempty names, got {self.variables}')
         if len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
             refuse(f'a library names each of its terms once, got {self.names} for {len(self.terms)} terms')
         for name, term in zip(self.names, self.terms, strict=True):
@@ -82,11 +80,18 @@ class Library:
         return np.stack([term(x) for term in self.terms], axis=1)
 
 
+def _require_named_states(variables: tuple[str, ...]) -> None:
+    unnamed = any(not isinstance(name, str) or not name.strip() for name in variables)
+    if unnamed or len(set(variables)) != len(variables):
+        refuse(f'library state variables need distinct nonempty names, got {variables}')
+
+
 def polynomial_library(variables: Sequence[str], *, degree: int) -> Library:
     """Every monomial up to *degree*, constant first, named ``'1'``, ``'x'``, ``'x^2'``, ``'x*y'``."""
     if degree < 0:
         refuse(f'a polynomial degree is >= 0, got {degree}')
     variables = tuple(variables)
+    _require_named_states(variables)
     names, terms = [], []
     for d in range(degree + 1):
         for combo in itertools.combinations_with_replacement(range(len(variables)), d):

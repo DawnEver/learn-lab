@@ -108,8 +108,13 @@ def kfold(n: int, k: int, *, seed: int | None = None, groups: object | None = No
     integer identifier per row, all of the same type category. Folds balance the count of distinct
     groups, not their row sizes. The seed permutes the sorted group identifiers, not the snapshots.
     """
+    return _kfold(n, k, seed=seed, groups=groups)
+
+
+def _kfold(n: int, k: int | None, *, seed: int | None, groups: object | None) -> tuple[Split, ...]:
+    """Build splits, defaulting a scored fit to at most five independent folds."""
     if groups is None:
-        tests = folds(n, k, seed=seed)
+        tests = folds(n, min(5, n) if k is None else k, seed=seed)
     else:
         labels = np.asarray(groups, dtype=object)
         if labels.shape != (n,):
@@ -127,6 +132,8 @@ def kfold(n: int, k: int, *, seed: int | None = None, groups: object | None = No
         if strings and integers:
             refuse('group identifiers must be all strings or all integers, not a mixture')
         unique, inverse = np.unique(labels, return_inverse=True)
+        if k is None:
+            k = min(5, len(unique))
         if not 2 <= k <= len(unique):
             refuse(
                 f'grouped validation cannot make {k} folds from {len(unique)} distinct groups; choose 2 to that count'
@@ -206,10 +213,17 @@ def cross_validate(
     is from a fit that saw no row of its group (see :func:`kfold`).
     """
     x, y, envelope = training_data(x, y, domain)
+    return _fold_predictions(surrogate, x, y, envelope, kfold(len(x), k, seed=seed, groups=groups))
+
+
+def _fold_predictions(
+    surrogate: Surrogate, x: np.ndarray, y: np.ndarray, envelope: BoxEnvelope, splits: tuple[Split, ...]
+) -> Prediction:
+    """Predict each test row in its original position, with variance when offered."""
     want = 'variance' in surrogate.gives
     mean = np.empty_like(y)
     var = np.empty_like(y) if want else None
-    for train, test in kfold(len(x), k, seed=seed, groups=groups):
+    for train, test in splits:
         p = surrogate.fit(x[train], y[train], domain=envelope).predict(x[test], variance=want)
         mean[test] = p.mean
         if want:
@@ -250,19 +264,28 @@ class ScoredFit:
 
 
 def scored_fit(
-    surrogate: Surrogate, x: object, y: object, *, seed: int = 3, domain: BoxEnvelope | None = None
+    surrogate: Surrogate,
+    x: object,
+    y: object,
+    *,
+    seed: int = 3,
+    domain: BoxEnvelope | None = None,
+    groups: object | None = None,
 ) -> ScoredFit:
-    """*surrogate* fitted on ``(x, y)`` in *domain*, scored by ``min(5, n)``-fold cross-validation split by *seed*."""
+    """Fit on all rows in *domain*, with scores from at most five seeded folds of rows or whole groups."""
     x, y, envelope = training_data(x, y, domain)
-    predicted = cross_validate(surrogate, x, y, k=min(5, len(x)), seed=seed, domain=envelope).mean
+    splits = _kfold(len(x), None, seed=seed, groups=groups)
+    predicted = _fold_predictions(surrogate, x, y, envelope, splits).mean
     return ScoredFit({metric: score(metric, y, predicted) for metric in SCORES}, surrogate.fit(x, y, domain=envelope))
 
 
-def box_predictions(surrogate: Surrogate, x: object, y: object, *, samples: int, seed: int) -> tuple[np.ndarray, float]:
+def box_predictions(
+    surrogate: Surrogate, x: object, y: object, *, samples: int, seed: int, groups: object | None = None
+) -> tuple[np.ndarray, float]:
     """Predicted means at *samples* uniform points of the rows' box (``default_rng(seed).uniform``), and the
-    fit's cross-validated ``r2``.
+    fit's cross-validated ``r2`` (holding out whole groups when *groups* is supplied).
     """
-    fit = scored_fit(surrogate, x, y)
+    fit = scored_fit(surrogate, x, y, groups=groups)
     x = np.asarray(x, dtype=float)
     sample = np.random.default_rng(seed).uniform(x.min(axis=0), x.max(axis=0), (samples, x.shape[1]))
     return fit.fitted.predict(sample).mean, float(fit.scores['r2'])

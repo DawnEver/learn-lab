@@ -20,7 +20,7 @@ from sklearn.model_selection import KFold
 from learn_lab.errors import Refused
 from learn_lab.models.response import Ensemble, GaussianProcess, NearestNeighbors, Polynomial
 from learn_lab.protocol import Prediction
-from learn_lab.validation import SCORES, calibration, cross_validate, folds, kfold, score
+from learn_lab.validation import SCORES, box_predictions, calibration, cross_validate, folds, kfold, score, scored_fit
 from learn_lab.validity import BoxEnvelope
 
 _SKLEARN = {
@@ -114,6 +114,30 @@ def test_cross_validation_cannot_memorize_another_snapshot_of_the_held_unit() ->
     grouped_predictions = cross_validate(model, inputs, targets, k=2, groups=unit).mean
     np.testing.assert_array_equal(row_predictions, targets)
     assert np.all(grouped_predictions != targets)
+
+
+def test_scored_fit_and_box_predictions_use_grouped_scores_but_refit_all_rows() -> None:
+    # Plant two copies of every unit in different row-wise test folds. There are fewer than five units.
+    groups = np.empty(8, dtype=int)
+    groups[np.concatenate(folds(8, 5, seed=3))] = np.tile(np.arange(4), 2)
+    x, y = groups[:, None].astype(float), (10.0 + groups)[:, None]
+    model = NearestNeighbors(k=1)
+
+    assert scored_fit(model, x, y).scores['rmse'] == 0.0
+    grouped = scored_fit(model, x, y, groups=groups)
+    assert grouped.scores['rmse'] == 1.0
+    np.testing.assert_array_equal(grouped.fitted.predict(x).mean, y)
+
+    direct, _ = box_predictions(model, x, y, samples=10, seed=7)
+    grouped_grid, grouped_r2 = box_predictions(model, x, y, samples=10, seed=7, groups=groups)
+    np.testing.assert_array_equal(grouped_grid, direct)
+    assert grouped_r2 == pytest.approx(0.2)
+
+
+def test_scored_fit_refuses_insufficient_independent_groups_without_a_row_fallback() -> None:
+    x = np.arange(4.0)[:, None]
+    with pytest.raises(Refused, match='1 distinct groups'):
+        scored_fit(NearestNeighbors(k=1), x, x, groups=np.zeros(len(x), dtype=int))
 
 
 def test_cross_validation_predicts_every_point_from_the_other_folds(data) -> None:

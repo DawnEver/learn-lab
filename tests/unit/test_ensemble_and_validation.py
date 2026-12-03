@@ -188,6 +188,32 @@ def test_validation_names_nonfinite_variance(variance) -> None:
         conformal([1, 2], prediction, coverage=0.5)
 
 
+def test_conformal_refuses_an_unrepresentable_quantile_not_a_guaranteed_interval() -> None:
+    with pytest.raises(Refused, match='conformal.*quantile.*finite'):
+        conformal([1e308], Prediction([[-1e308]]), coverage=0.5)
+
+
+def test_scaled_conformal_keeps_a_representable_score_after_a_large_subtraction() -> None:
+    band = conformal([1e308], Prediction([[-1e308]], [[1e308]]), coverage=0.5)
+    assert band.quantile[0] == pytest.approx(2e154)
+    lower, upper = band.interval(Prediction([[0.0]], [[1.0]]))
+    np.testing.assert_allclose([lower[0, 0], upper[0, 0]], [-2e154, 2e154])
+
+
+def test_conformal_report_refuses_an_unrepresentable_endpoint_or_width() -> None:
+    band = conformal([1e308], Prediction([[0.0]]), coverage=0.5)
+    with pytest.raises(Refused, match='conformal.*endpoint.*finite'):
+        band.report([0.0], Prediction([[1e308]]))
+    with pytest.raises(Refused, match='conformal.*width.*finite'):
+        band.report([0.0], Prediction([[0.0]]))
+
+
+def test_conformal_report_averages_widths_before_an_intermediate_overflow() -> None:
+    band = conformal([1e154], Prediction([[0.0]], [[1.0]]), coverage=0.5)
+    report = band.report([0.0, 0.0], Prediction([[0.0], [0.0]], [[1e308], [1.0]]))
+    assert report.width[0] == pytest.approx(1e308)
+
+
 def test_gaussian_log_density_stays_finite_for_large_finite_variance() -> None:
     report = calibration([0], Prediction([[0]], [[1e308]]))
     assert report.negative_log_density == pytest.approx(0.5 * (np.log(2 * np.pi) + np.log(1e308)))

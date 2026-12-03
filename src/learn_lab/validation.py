@@ -174,6 +174,17 @@ class FoldScore:
     in_sample: float
 
 
+def _split_indices(rows: np.ndarray, count: int, where: str) -> np.ndarray:
+    indices = np.asarray(rows)
+    if indices.ndim != 1 or not indices.size or not np.issubdtype(indices.dtype, np.integer):
+        refuse(f'{where} needs a nonempty one-dimensional array of integer row indices')
+    if np.any(indices < 0) or np.any(indices >= count):
+        refuse(f'{where} contains a row outside 0..{count - 1}')
+    if np.unique(indices).size != indices.size:
+        refuse(f'{where} repeats a row; each row must occur at most once')
+    return indices
+
+
 def split_scores(
     surrogate: Surrogate,
     x: object,
@@ -191,10 +202,15 @@ def split_scores(
     if metric not in _SCORERS:
         refuse(f'a score is one of {list(SCORES)}, got {metric!r}')
     x, y, envelope = training_data(x, y, domain)
+    checked = []
+    for index, (train, test) in enumerate(splits, start=1):
+        train = _split_indices(train, len(x), f'split {index} training set')
+        test = _split_indices(test, len(x), f'split {index} held-out set')
+        if np.intersect1d(train, test).size:
+            refuse(f'split {index} needs disjoint training and held-out row sets')
+        checked.append((train, test))
     scores = []
-    for train, test in splits:
-        if len(train) == 0 or len(test) == 0 or len(np.intersect1d(train, test)):
-            refuse('a split trains and tests on disjoint, non-empty row sets')
+    for train, test in checked:
         fitted = surrogate.fit(x[train], y[train], domain=envelope)
         held_out = score(metric, y[test], fitted.predict(x[test]).mean)
         in_sample = score(metric, y[train], fitted.predict(x[train]).mean)

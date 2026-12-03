@@ -60,3 +60,26 @@ def test_a_split_that_tests_on_its_training_rows_is_refused() -> None:
     rows = np.arange(len(X))
     with pytest.raises(Refused, match='disjoint'):
         split_scores(NearestNeighbors(k=1), X, Y, [(rows, rows[:5])])
+
+
+@pytest.mark.parametrize(
+    ('train', 'test', 'reason'),
+    [
+        ([-1], [len(X) - 1], 'training set contains a row outside'),
+        ([0], [len(X)], 'held-out set contains a row outside'),
+        ([0, 0], [1], 'training set repeats a row'),
+        ([0], [1, 1], 'held-out set repeats a row'),
+        ([0], [True], 'held-out set needs.*integer row indices'),
+        ([[0]], [1], 'training set needs.*one-dimensional'),
+    ],
+)
+def test_invalid_split_rows_refuse_before_fitting_any_split(
+    train: list, test: list, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_fit(*_args: object, **_kwargs: object) -> None:
+        pytest.fail('validate all train/test positions before any estimator is fitted')
+
+    monkeypatch.setattr(NearestNeighbors, 'fit', unexpected_fit)
+    splits = [(np.array([0]), np.array([1])), (np.array(train), np.array(test))]
+    with pytest.raises(Refused, match=f'split 2 {reason}'):
+        split_scores(NearestNeighbors(k=1), X, Y, splits)

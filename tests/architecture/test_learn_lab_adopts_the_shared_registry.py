@@ -74,6 +74,7 @@ _MECHANISMS: Final = {
     # Verify reads layout.toml for the tree and its formats, and [tool.dev_lab.env] for environment reads.
     'DECLARED-LAYOUT': (TestPath('layout.toml'),),
     'ONE-FORMAT-PER-NEED': (TestPath('layout.toml'),),
+    'GITHUB-TESTS-ON-ACTIONS': (TestPath('tests/architecture/test_the_ci_workflow_is_rendered.py'),),
     'ENV-IS-READ-ONCE': (TestPath('pyproject.toml'),),
     # The agent guard ships in every family repo; the rendered
     # `.claude/hooks/deny-rules.json` refuses these, each by its own rule, and the test pins it live.

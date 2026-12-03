@@ -45,6 +45,18 @@ def test_a_region_holding_every_row_or_none_is_refused() -> None:
         region(X, [2, 2], [3, 3])
 
 
+@pytest.mark.parametrize('lower', [[0.1, 0.2, 0.3], [0.1, np.nan], ['not a bound', 0.0]])
+def test_a_malformed_region_names_the_bound_and_its_door(lower: list) -> None:
+    with pytest.raises(Refused, match='held-out region lower bound.*provide a scalar or one bound per input'):
+        region(X, lower, 1.0)
+
+
+def test_a_region_can_leave_an_axis_unbounded() -> None:
+    train, test = region(X, [0.5, -np.inf], [np.inf, np.inf])
+    assert np.array_equal(train, np.flatnonzero(X[:, 0] < 0.5))
+    assert np.array_equal(test, np.flatnonzero(X[:, 0] >= 0.5))
+
+
 def test_an_overfit_model_scores_worse_held_out_than_in_sample() -> None:
     overfit = NearestNeighbors(k=1)
     folds = split_scores(overfit, X, Y, kfold(len(X), 5, seed=1))

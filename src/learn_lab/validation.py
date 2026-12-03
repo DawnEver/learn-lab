@@ -150,18 +150,27 @@ def _kfold(n: int, k: int | None, *, seed: int | None, groups: object | None) ->
 
 
 def region(x: object, lower: object, upper: object) -> Split:
-    """Hold out exactly the rows of *x* inside the closed box ``[lower, upper]``; train on every other row."""
+    """Hold out the closed box ``[lower, upper]``; broadcast scalar bounds and permit unbounded axes."""
     x = _matrix(x)
-    lo, hi = (
-        np.broadcast_to(np.asarray(lower, float), x.shape[1:]),
-        np.broadcast_to(np.asarray(upper, float), x.shape[1:]),
-    )
+    lo = _region_bound(lower, x.shape[1:], 'lower')
+    hi = _region_bound(upper, x.shape[1:], 'upper')
     if np.any(lo > hi):
         refuse(f'a held-out region runs lower <= upper per input, got {lo} .. {hi}')
     inside = np.all((x >= lo) & (x <= hi), axis=1)
     if inside.all() or not inside.any():
         refuse(f'a held-out region must hold some rows and leave some: it holds {int(inside.sum())} of {len(x)}')
     return np.flatnonzero(~inside), np.flatnonzero(inside)
+
+
+def _region_bound(value: object, shape: tuple[int, ...], name: str) -> np.ndarray:
+    door = 'provide a scalar or one bound per input, without NaN'
+    try:
+        bound = np.broadcast_to(np.asarray(value, float), shape)
+    except TypeError, ValueError, OverflowError:
+        refuse(f'held-out region {name} bound cannot match the input axes; {door}')
+    if np.isnan(bound).any():
+        refuse(f'held-out region {name} bound contains NaN; {door}')
+    return bound
 
 
 @dataclass(frozen=True, slots=True)

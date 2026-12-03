@@ -247,13 +247,24 @@ def _law_data():
     return states, rates
 
 
-def test_an_identified_law_reloads_with_its_terms_and_envelope(tmp_path) -> None:
+@pytest.mark.parametrize('targets', [('x', 'y'), ('y', 'x')])
+def test_an_identified_law_reloads_with_its_terms_and_envelope(tmp_path, targets) -> None:
     states, rates = _law_data()
     declaration = SparseRegression(threshold=0.05)
-    law = declaration.fit(polynomial_library(('x', 'y'), degree=2), states, rates)
-    loaded = artifact.load(artifact.save(law, tmp_path / 'law', declaration=declaration, data_identity=IDENTITY))
+    library = polynomial_library(('x', 'y'), degree=2)
+    ordered_rates = rates[:, [library.variables.index(name) for name in targets]]
+    law = declaration.fit(library, states, ordered_rates, targets=targets)
+    path = artifact.save(law, tmp_path / 'law', declaration=declaration, data_identity=IDENTITY)
+    schema = artifact.manifest(path)['schema']
+    assert schema['inputs']['variables'] == list(library.variables)
+    assert schema['outputs']['targets'] == list(targets)
+    loaded = artifact.load(path)
+    assert loaded.targets == targets
     assert loaded.terms() == law.terms()
     assert _same(loaded.rate(states[:5]), law.rate(states[:5]))
+    query = np.array([[0.2, -0.3]])
+    expected = {'x': -0.7, 'y': -0.06}
+    np.testing.assert_allclose(loaded.rate(query), [[expected[target] for target in targets]], atol=1e-12)
     outside = np.array([[1.5, 0.0]])
     for model in (law, loaded):  # the original refuses it too: the point is genuinely outside
         with pytest.raises(Refused, match='out_of_domain'):

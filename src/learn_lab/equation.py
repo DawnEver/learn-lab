@@ -18,6 +18,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from numbers import Integral
 
 import numpy as np
 from numerics_lab.linear.dense import least_squares
@@ -39,7 +40,7 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class Monomial:
-    """A candidate term as data: the product of the variables at ``factors`` (repeats are powers; none is 1).
+    """A candidate term as data: the product at zero-based ``factors`` (repeats are powers; none is 1).
 
     A term that is data persists with the law it identified (:mod:`learn_lab.artifact`); any other callable
     remains a valid term, and a law built on one is refused at save, naming it.
@@ -60,8 +61,19 @@ class Library:
     terms: tuple[Callable[[np.ndarray], np.ndarray], ...]
 
     def __post_init__(self) -> None:
+        width = len(self.variables)
+        unnamed = any(not isinstance(name, str) or not name.strip() for name in self.variables)
+        if unnamed or len(set(self.variables)) != width:
+            refuse(f'library state variables need distinct nonempty names, got {self.variables}')
         if len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
             refuse(f'a library names each of its terms once, got {self.names} for {len(self.terms)} terms')
+        for name, term in zip(self.names, self.terms, strict=True):
+            if isinstance(term, Monomial):
+                for factor in term.factors:
+                    if isinstance(factor, bool) or not isinstance(factor, Integral) or not 0 <= factor < width:
+                        refuse(
+                            f'library term {name!r} has factor {factor!r}; use zero-based indices of {self.variables}'
+                        )
 
     def evaluate(self, x: np.ndarray) -> np.ndarray:
         x = np.asarray(x, float)

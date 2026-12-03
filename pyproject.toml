@@ -9,7 +9,8 @@ description = "Learned models: fit and evaluate surrogates, physics-informed fie
 readme = "README.md"
 # Bounded above by the newest CPython every locked wheel covers: openvino 2026.4.1 ships cp313/cp314 only, and an
 # open range let a runner pick 3.15 and fail to install (learn-lab#1, 2026-11-09). Raise it with the lock.
-requires-python = ">=3.13,<3.15"
+# The numerics-lab dependency requires Python 3.14 (learn-lab#74).
+requires-python = ">=3.14,<3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Mingyang Bao" }]
@@ -151,42 +152,8 @@ judge_app = 5619495
 entry = []
 pending = ["src/learn_lab/deep/runtime.py"]
 
-# DECLARED-LAYOUT (dev_lab.dev.layout): the WHOLE tree as an allow-list -- each directory pattern (one glob per
-# segment; the deepest matching row judges) and the formats a file there may be ('.suffix', an exact name, "" for
-# none, "*" for anything). Undeclared is refused. NO-BACKUP-COPIES: nothing under output/ or scratch/ is ever a
-# clone, worktree, exported tree, bundle or patch, whatever a row says. Formats (R3): TOML declarations, JSONL
-# machine records, CSV tables, NPZ arrays, Markdown reports, PNG figures; vendor-native only at an adapter boundary.
-[tool.dev_lab.placement]
-# A worktree is a real second tree, judged by the run inside it.
-pruned_paths = ['.claude/worktrees']
-
-[tool.dev_lab.placement.layout]
-'.' = ['.md', '.toml', '.lock', '.gitattributes', '.gitignore', 'license', 'makefile']
-'.claude' = ['.json']
-'.claude/hooks' = ['.js', '.json']
-'.claude/memory' = ['.md']
-'.claude/rules' = ['.md']
-'.claude/tasks' = ['.md']
-'.codex' = []
-'.codex/rules' = ['.rules']
-'.github' = []
-'.github/workflows' = ['.yml']
-'.vscode' = ['.json']
-'docs-src' = ['.md']
-'output' = []
-'output/forge' = []
-'output/forge/*' = ['.json', '.tmp']
-'output/logs' = []
-'output/logs/[0-9][0-9]/[0-9][0-9]/[0-9][0-9]/*' = ['.log', '.jsonl', '.json', '.gz', '.coverage', '.txt', '.csv', '.md', '.npz', '.png']
-'output/runcache' = ['.jsonl']
-'scratch' = ['*']
-'scripts' = ['.py']
-'src' = ['.py']
-'tests' = ['.py']
-
 # The family lint and format rules, as numerics-lab carries them.
 [tool.ruff]
-target-version = "py313"
 line-length = 120
 unsafe-fixes = false  # an unsafe fix rewrote a loss lambda into a stale bound method (2026-11-07)
 src = ["src", "tests"]

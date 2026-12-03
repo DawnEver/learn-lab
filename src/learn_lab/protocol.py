@@ -100,7 +100,10 @@ def _observation_pair(measured: object, predicted: object) -> tuple[np.ndarray, 
     """Matched finite values for scoring; a vector denotes one output."""
 
     def matrix(values: object, role: str) -> np.ndarray:
-        array = np.asarray(values, dtype=float)
+        try:
+            array = np.asarray(values, dtype=float)
+        except (TypeError, ValueError, OverflowError) as error:
+            refuse(f'{role} values need a rectangular numeric array: {error}')
         if array.ndim == 1:
             array = array[:, None]
         if array.ndim != 2 or array.size == 0:

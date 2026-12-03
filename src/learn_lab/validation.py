@@ -85,7 +85,15 @@ def score(metric: str, measured: object, predicted: object) -> float:
     if metric not in _SCORERS:
         refuse(f'a score is one of {list(SCORES)}, got {metric!r}')
     m, p = _observation_pair(measured, predicted)
-    return _SCORERS[metric](m, p)
+    door = f'{metric} is outside the supported numeric range; rescale measured and predicted values together'
+    try:
+        with np.errstate(over='raise', invalid='raise'):
+            value = _SCORERS[metric](m, p)
+    except FloatingPointError:
+        refuse(door)
+    if not np.isfinite(value):
+        refuse(door)
+    return value
 
 
 def folds(n: int, k: int, *, seed: int | None = None) -> tuple[np.ndarray, ...]:
@@ -201,10 +209,18 @@ def calibration(measured: object, prediction: Prediction) -> Calibration:
     variance = require_finite(prediction.variance, 'predicted variance')
     if np.any(variance <= 0):
         refuse('calibration needs a variance > 0 at every point')
-    z = (m - mean) / np.sqrt(variance)
+    try:
+        with np.errstate(over='raise', invalid='raise'):
+            z = (m - mean) / np.sqrt(variance)
+            squared = z**2
+            standardized_variance = float(np.mean(squared))
+            # Sum the logarithms: 2*pi*variance can overflow before the logarithm.
+            density = 0.5 * (np.log(2 * np.pi) + np.log(variance)) + 0.5 * squared
+            negative_log_density = float(np.mean(density))
+    except FloatingPointError:
+        refuse('calibration is outside the supported numeric range; check the residual and variance scale')
     coverage = {level: float(np.mean(np.abs(z) <= ndtri(0.5 + level / 2))) for level in COVERAGE_LEVELS}
-    density = 0.5 * np.log(2 * np.pi * variance) + 0.5 * z**2
-    return Calibration(coverage, float(np.mean(z**2)), float(np.mean(density)))
+    return Calibration(coverage, standardized_variance, negative_log_density)
 
 
 @dataclass(frozen=True, slots=True)

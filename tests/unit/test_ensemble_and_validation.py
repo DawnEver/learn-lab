@@ -72,6 +72,21 @@ def test_score_names_nonfinite_input(measured, predicted, role) -> None:
         score('rmse', measured, predicted)
 
 
+@pytest.mark.parametrize(
+    ('measured', 'predicted', 'role'), [(['bad'], [1], 'measured'), ([1], [[1], [1, 2]], 'predicted')]
+)
+def test_score_names_values_that_cannot_be_read_as_numeric_rows(measured, predicted, role) -> None:
+    with pytest.raises(Refused, match=rf'{role}.*numeric'):
+        score('rmse', measured, predicted)
+
+
+@pytest.mark.parametrize('metric', ['mse', 'r2'])
+def test_a_metric_must_not_silently_use_overflowed_sums(metric) -> None:
+    # Finite observations can still overflow squared residuals and R2's reference spread.
+    with pytest.raises(Refused, match=rf'{metric}.*rescale'):
+        score(metric, [-1e200, 1e200], [1e200, -1e200])
+
+
 def test_score_keeps_single_output_vectors_and_column_matrices_interchangeable() -> None:
     assert score('rmse', [1, 2], [[3], [4]]) == 2
 
@@ -150,6 +165,16 @@ def test_validation_names_nonfinite_variance(variance) -> None:
         calibration([1, 2], prediction)
     with pytest.raises(Refused, match='variance.*finite'):
         conformal([1, 2], prediction, coverage=0.5)
+
+
+def test_gaussian_log_density_stays_finite_for_large_finite_variance() -> None:
+    report = calibration([0], Prediction([[0]], [[1e308]]))
+    assert report.negative_log_density == pytest.approx(0.5 * (np.log(2 * np.pi) + np.log(1e308)))
+
+
+def test_gaussian_calibration_refuses_overflow_not_a_coverage_miss() -> None:
+    with pytest.raises(Refused, match='calibration.*residual and variance scale'):
+        calibration([1e200], Prediction([[0]], [[1]]))
 
 
 def test_the_ensemble_is_the_score_weighted_mean_of_its_members(data) -> None:

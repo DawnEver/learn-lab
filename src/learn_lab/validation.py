@@ -27,8 +27,8 @@ from typing import Final
 import numpy as np
 from scipy.special import ndtri
 
-from learn_lab.errors import refuse
-from learn_lab.protocol import Fitted, Prediction, Surrogate, training_data
+from learn_lab.errors import refuse, require_finite
+from learn_lab.protocol import Fitted, Prediction, Surrogate, _observation_pair, training_data
 from learn_lab.validity import BoxEnvelope
 
 __all__ = [
@@ -84,9 +84,7 @@ def score(metric: str, measured: object, predicted: object) -> float:
     """*metric* of *predicted* against *measured* (in that order), averaged over the output columns."""
     if metric not in _SCORERS:
         refuse(f'a score is one of {list(SCORES)}, got {metric!r}')
-    m, p = _matrix(measured), _matrix(predicted)
-    if m.shape != p.shape:
-        refuse(f'measured {m.shape} and predicted {p.shape} values must have one shape')
+    m, p = _observation_pair(measured, predicted)
     return _SCORERS[metric](m, p)
 
 
@@ -199,14 +197,13 @@ def calibration(measured: object, prediction: Prediction) -> Calibration:
     """How well *prediction*'s ``N(mean, variance)`` describes *measured* (see the module docstring)."""
     if prediction.variance is None:
         refuse('calibration reads a predicted variance; this prediction carries none')
-    m = _matrix(measured)
-    if m.shape != prediction.mean.shape:
-        refuse(f'measured {m.shape} and predicted {prediction.mean.shape} values must have one shape')
-    if np.any(prediction.variance <= 0):
+    m, mean = _observation_pair(measured, prediction.mean)
+    variance = require_finite(prediction.variance, 'predicted variance')
+    if np.any(variance <= 0):
         refuse('calibration needs a variance > 0 at every point')
-    z = (m - prediction.mean) / np.sqrt(prediction.variance)
+    z = (m - mean) / np.sqrt(variance)
     coverage = {level: float(np.mean(np.abs(z) <= ndtri(0.5 + level / 2))) for level in COVERAGE_LEVELS}
-    density = 0.5 * np.log(2 * np.pi * prediction.variance) + 0.5 * z**2
+    density = 0.5 * np.log(2 * np.pi * variance) + 0.5 * z**2
     return Calibration(coverage, float(np.mean(z**2)), float(np.mean(density)))
 
 

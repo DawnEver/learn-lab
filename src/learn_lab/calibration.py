@@ -30,9 +30,9 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.special import ndtri
 
-from learn_lab.errors import refuse
+from learn_lab.errors import refuse, require_finite
 from learn_lab.models.response.gaussian_process import FittedGaussianProcess
-from learn_lab.protocol import Fitted, Give, Prediction, Surrogate, training_data
+from learn_lab.protocol import Fitted, Give, Prediction, Surrogate, _observation_pair, training_data
 from learn_lab.validity import BoxEnvelope
 
 __all__ = ['ConformalInterval', 'IntervalReport', 'conformal', 'jackknife', 'split_conformal']
@@ -48,18 +48,14 @@ def _coverage(coverage: float) -> float:
     return float(coverage)
 
 
-def _matrix(values: object) -> np.ndarray:
-    array = np.asarray(values, dtype=float)
-    return array[:, None] if array.ndim == 1 else array
-
-
 def _spread(prediction: Prediction) -> np.ndarray:
     """The prediction's sd per row and output, or ones when it carries no variance."""
     if prediction.variance is None:
         return np.ones_like(prediction.mean)
-    if np.any(prediction.variance <= 0):
+    variance = require_finite(prediction.variance, 'predicted variance')
+    if np.any(variance <= 0):
         refuse('a conformal score divides by the predicted sd; it needs a variance > 0 at every point')
-    return np.sqrt(prediction.variance)
+    return np.sqrt(variance)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,9 +96,7 @@ class ConformalInterval:
 
     def report(self, measured: object, prediction: Prediction) -> IntervalReport:
         """Empirical coverage and sharpness on *measured* -- rows held out of the fit AND of the calibration."""
-        m = _matrix(measured)
-        if m.shape != prediction.mean.shape:
-            refuse(f'measured {m.shape} and predicted {prediction.mean.shape} values must have one shape')
+        m, _ = _observation_pair(measured, prediction.mean)
         lower, upper = self.interval(prediction)
         inside = (m >= lower) & (m <= upper)
         return IntervalReport(self.coverage, inside.mean(axis=0), (upper - lower).mean(axis=0), len(m))
@@ -111,15 +105,13 @@ class ConformalInterval:
 def conformal(measured: object, prediction: Prediction, *, coverage: float) -> ConformalInterval:
     """The interval at *coverage* calibrated on rows the model was NOT fitted on (see the module docstring)."""
     coverage = _coverage(coverage)
-    m = _matrix(measured)
-    if m.shape != prediction.mean.shape:
-        refuse(f'measured {m.shape} and predicted {prediction.mean.shape} values must have one shape')
+    m, mean = _observation_pair(measured, prediction.mean)
     n = len(m)
     rank = int(np.ceil((n + 1) * coverage - _ROUNDING))
     if rank > n:
         least = int(np.ceil(coverage / (1 - coverage) - _ROUNDING))
         refuse(f'a {coverage} conformal interval needs at least {least} rows, got {n}')
-    scores = np.sort(np.abs(m - prediction.mean) / _spread(prediction), axis=0)
+    scores = np.sort(np.abs(m - mean) / _spread(prediction), axis=0)
     return ConformalInterval(coverage, scores[rank - 1], n, prediction.variance is not None)
 
 

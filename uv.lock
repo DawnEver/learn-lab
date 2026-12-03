@@ -238,8 +238,8 @@ nvtx = [
 
 [[package]]
 name = "dev-lab"
-version = "0.0.1.dev5210+g8b52645ec"
-source = { git = "https://github.com/DawnEver/dev-lab.git#8b52645ec292cac529fcd70d95e72dcda800e739" }
+version = "0.0.1.dev6157+g865e22da1"
+source = { git = "https://github.com/DawnEver/dev-lab.git#865e22da1235e482131f3fb471b7b2e35a0bc7af" }
 dependencies = [
     { name = "cryptography" },
     { name = "lab-commons", extra = ["io", "paths", "structured", "units"] },
@@ -427,8 +427,8 @@ wheels = [
 
 [[package]]
 name = "lab-commons"
-version = "0.3.1.dev1805+gf4da647bf"
-source = { git = "https://github.com/DawnEver/lab-commons.git#f4da647bfe3bd42d42b7f540898d67050db7d96e" }
+version = "0.3.1.dev1933+g25608c2d5"
+source = { git = "https://github.com/DawnEver/lab-commons.git#25608c2d50fdf39deab606fb57125f9daf4172f7" }
 
 [package.optional-dependencies]
 io = [
@@ -490,7 +490,7 @@ requires-dist = [
     { name = "openvino", marker = "extra == 'openvino'" },
     { name = "scipy" },
     { name = "tomlkit", marker = "extra == 'torch'" },
-    { name = "torch", marker = "(sys_platform == 'linux' and extra == 'torch') or (sys_platform == 'win32' and extra == 'torch')", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu130" },
+    { name = "torch", marker = "(sys_platform == 'linux' or sys_platform == 'win32') and extra == 'torch'", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu130" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'torch'", specifier = ">=2.7" },
 ]
 provides-extras = ["torch", "openvino"]

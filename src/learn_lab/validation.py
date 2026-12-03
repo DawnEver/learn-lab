@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from numbers import Integral
 from typing import Final
 
 import numpy as np
@@ -92,7 +93,16 @@ def score(metric: str, measured: object, predicted: object) -> float:
 
 def folds(n: int, k: int, *, seed: int | None = None) -> tuple[np.ndarray, ...]:
     """*k* test folds partitioning ``0..n-1`` (contiguous without *seed*; a seeded permutation with one)."""
+    return _folds(n, k, seed=seed, grouped=False)
+
+
+def _folds(n: int, k: int, *, seed: int | None, grouped: bool) -> tuple[np.ndarray, ...]:
+    if isinstance(k, bool) or not isinstance(k, Integral):
+        refuse(f'cross-validation fold count must be an integer, got {k!r}')
+    k = int(k)
     if not 2 <= k <= n:
+        if grouped:
+            refuse(f'grouped validation cannot make {k} folds from {n} distinct groups; choose 2 to that count')
         refuse(f'cross-validation needs 2 <= k <= n folds, got k={k} for n={n}')
     order = np.arange(n) if seed is None else np.random.default_rng(seed).permutation(n)
     sizes = np.full(k, n // k)
@@ -134,11 +144,7 @@ def _kfold(n: int, k: int | None, *, seed: int | None, groups: object | None) ->
         unique, inverse = np.unique(labels, return_inverse=True)
         if k is None:
             k = min(5, len(unique))
-        if not 2 <= k <= len(unique):
-            refuse(
-                f'grouped validation cannot make {k} folds from {len(unique)} distinct groups; choose 2 to that count'
-            )
-        tests = tuple(np.flatnonzero(np.isin(inverse, ids)) for ids in folds(len(unique), k, seed=seed))
+        tests = tuple(np.flatnonzero(np.isin(inverse, ids)) for ids in _folds(len(unique), k, seed=seed, grouped=True))
     everything = np.arange(n)
     return tuple((np.setdiff1d(everything, test), test) for test in tests)
 

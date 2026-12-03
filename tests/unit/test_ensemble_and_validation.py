@@ -89,6 +89,24 @@ def test_grouped_folds_hold_out_whole_units_using_distinct_group_count() -> None
     np.testing.assert_array_equal(np.sort(np.concatenate([test for _, test in actual])), np.arange(len(groups)))
 
 
+@pytest.mark.parametrize('plain', [False, True], ids=['numpy-scalars', 'mixed-with-python'])
+def test_grouped_folds_do_not_round_mixed_integer_identifiers(plain: bool) -> None:
+    left, right = 2**63 - 1, 2**63
+    groups = [np.int64(left), np.uint64(right), right if plain else np.uint64(right), left if plain else np.int64(left)]
+    ((train_first, test_first), (train_second, test_second)) = kfold(4, np.uint64(2), groups=groups)
+    np.testing.assert_array_equal(test_first, [0, 3])
+    np.testing.assert_array_equal(test_second, [1, 2])
+    np.testing.assert_array_equal(train_first, test_second)
+    np.testing.assert_array_equal(train_second, test_first)
+
+
+@pytest.mark.parametrize('groups', [None, ['a', 'b', 'c', 'd']], ids=['rows', 'groups'])
+@pytest.mark.parametrize('count', [2.5, '2', np.nan, True])
+def test_noninteger_fold_count_is_refused_before_constructing_splits(groups, count) -> None:
+    with pytest.raises(Refused, match='fold count.*integer'):
+        kfold(4, count, groups=groups)
+
+
 @pytest.mark.parametrize(
     ('groups', 'reason'),
     [

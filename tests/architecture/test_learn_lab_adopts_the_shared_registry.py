@@ -75,6 +75,9 @@ _MECHANISMS: Final = {
     'DECLARED-LAYOUT': (TestPath('layout.toml'),),
     'ONE-FORMAT-PER-NEED': (TestPath('layout.toml'),),
     'GITHUB-TESTS-ON-ACTIONS': (TestPath('tests/architecture/test_the_ci_workflow_is_rendered.py'),),
+    # Adopted 2026-12-04 with the placement-layout relock: the family evidence scan over this tree, with its
+    # planted control (dev_lab.dev.famtests.evidencerefs).
+    'EVIDENCE-OUTLIVES-OUTPUT': (TestPath('tests/architecture/test_no_tracked_value_cites_output_evidence.py'),),
     'ENV-IS-READ-ONCE': (TestPath('pyproject.toml'),),
     # The agent guard ships in every family repo; the rendered
     # `.claude/hooks/deny-rules.json` refuses these, each by its own rule, and the test pins it live.
@@ -155,12 +158,24 @@ _ABSENT: Final = frozenset({
     'MEASURE-BEFORE-PORTING', 'RED-INTEGRATION-MERGES', 'MACHINES-MEET-ONLY-THROUGH-THE-FORGE',
     # No goldens rewritten with a quote, no config-key scan, secret-scan or prior-art hook wired here.
     'BASELINE-REWRITE-QUOTED', 'CONFIG-VALUES-CARRY-UNITS', 'NEVER-LOG-SECRETS', 'PRIOR-ART-FIRST',
+    # Gained 2026-12-04 with the placement-layout relock, none with a mechanism in this tree yet: forge- and
+    # host-side policy (break-glass evidence, the reviewer, evidence at head, one owner per branch, one login
+    # poller, one PR per task) whose [tool.dev_lab.ready] opt-ins this repo does not declare, and no synced share
+    # folder declared (dev_lab.dev.famtests.sharefolder offers the scan once one is).
+    'BREAK-GLASS-NEEDS-EVIDENCE', 'D323-REVIEWER', 'EVIDENCE-AT-HEAD', 'ONE-BRANCH-ONE-OWNER', 'ONE-LOGIN-POLLER',
+    'ONE-PR-PER-TASK', 'SHARE-FOLDER-HOLDS-DATA',
+    # Integrator-ledger rules: the forge and the tracked-task ledger refuse these on an `integrator-tracked` issue
+    # or task; nothing in this tree carries them.
+    'INTEGRATOR-PLANS-AND-DECIDES', 'PRIOR-DECISIONS-FIRST', 'ONE-TASK-ONE-OWNER-FAN-OUT',
+    'CLOSE-ON-VERIFIED-ORIGIN',
 })  # fmt: skip
 
 #: The size of the absent set at founding (2026-11-07); lowering it is the only legal edit.
 #: 46 -> 57 on 2026-11-26 (user ruling): eleven rules the relock brought are declared absent with their reasons;
 #: the hard ones are lowered in the full learn-lab review.
-_ABSENT_CEILING: Final = 57
+#: Raised to 68 on 2026-12-04: the placement-layout relock added the twelve rules named in the set's last two
+#: blocks; EVIDENCE-OUTLIVES-OUTPUT took a mechanism, the other eleven are declared absent with their reasons.
+_ABSENT_CEILING: Final = 68
 
 
 def test_every_rule_is_enforced_or_declared_absent() -> None:

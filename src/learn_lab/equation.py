@@ -63,6 +63,8 @@ class Library:
     def __post_init__(self) -> None:
         _require_named_states(self.variables)
         width = len(self.variables)
+        if any(not isinstance(name, str) or not name.strip() for name in self.names):
+            refuse(f'library term names must be nonempty strings, got {self.names}')
         if not self.names or len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
             refuse(f'a library names each of its terms once, got {self.names} for {len(self.terms)} terms')
         for name, term in zip(self.names, self.terms, strict=True):

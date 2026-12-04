@@ -95,6 +95,19 @@ def test_library_keeps_powers_constants_and_callable_terms() -> None:
     np.testing.assert_array_equal(library.evaluate([[2.0, 3.0]]), [[1.0, 9.0, -1.0]])
 
 
+def test_sparse_identification_refuses_a_scalar_state_before_indexing_its_rows() -> None:
+    library = polynomial_library(('x',), degree=1)
+    with pytest.raises(Refused, match='states.*one column per library variable'):
+        SparseRegression().fit(library, np.array(2.0), np.zeros((3, 1)))
+
+
+@pytest.mark.parametrize('result', [np.zeros((3, 1)), np.array([0.0, np.inf, 0.0])])
+def test_library_names_a_malformed_callable_term_before_fitting(result: np.ndarray) -> None:
+    library = Library(('x',), ('bad term',), (lambda _states: result,))
+    with pytest.raises(Refused, match=r"library term 'bad term'.*(one value per row|finite)"):
+        SparseRegression().fit(library, np.array([[0.0], [1.0], [2.0]]), np.zeros((3, 1)))
+
+
 def test_time_derivative_is_second_order_accurate():
     t = np.linspace(0, 1, 201)
     np.testing.assert_allclose(time_derivative(np.sin(t)[:, None], t[1] - t[0])[:, 0], np.cos(t), atol=1e-4)  # 1/s

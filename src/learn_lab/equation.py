@@ -63,7 +63,7 @@ class Library:
     def __post_init__(self) -> None:
         _require_named_states(self.variables)
         width = len(self.variables)
-        if len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
+        if not self.names or len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
             refuse(f'a library names each of its terms once, got {self.names} for {len(self.terms)} terms')
         for name, term in zip(self.names, self.terms, strict=True):
             if isinstance(term, Monomial):
@@ -77,7 +77,13 @@ class Library:
         x = np.asarray(x, float)
         if x.ndim != 2 or x.shape[1] != len(self.variables):
             refuse(f'a library over variables {self.variables} takes (n, {len(self.variables)}), got {x.shape}')
-        return np.stack([term(x) for term in self.terms], axis=1)
+        columns = []
+        for name, term in zip(self.names, self.terms, strict=True):
+            column = np.asarray(term(x))
+            if column.shape != (len(x),):
+                refuse(f'library term {name!r} needs one value per row, got {column.shape}')
+            columns.append(require_finite(column, f'library term {name!r}'))
+        return np.stack(columns, axis=1)
 
 
 def _require_named_states(variables: tuple[str, ...]) -> None:
@@ -176,6 +182,8 @@ class SparseRegression:
             refuse(f'targets are distinct variables of {library.variables}, got {targets}')
         x = require_finite(np.asarray(states, float), 'the states')
         y = require_finite(np.asarray(rates, float), 'the rates')
+        if x.ndim != 2 or x.shape[1] != len(library.variables):
+            refuse(f'states need one column per library variable {library.variables}, got {x.shape}')
         if y.shape != (x.shape[0], len(targets)) or x.shape[0] <= len(library.names):
             refuse(
                 f'identification needs one rate per target {targets} per state row and more rows than terms; '

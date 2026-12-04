@@ -5,6 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from dev_lab.dev.ciworkflows import drift, workflows
+from dev_lab.dev.githubtests import FORGE
+from dev_lab.dev.hostedparts import pull_request_parts
+from dev_lab.dev.rolecheck import repo_refusals
+from dev_lab.dev.roles import roles_at
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -22,3 +26,13 @@ def test_the_repo_runs_the_family_pr_lifecycle() -> None:
 
 def test_every_workflow_matches_its_toml() -> None:
     assert drift(ROOT) == []
+
+
+def test_required_test_parts_have_github_actions_producers() -> None:
+    workflow = workflows(ROOT)['ci.yml']
+    # Use the binding the workflow carries, not the machine configuration of whoever runs this test.
+    roles = roles_at(ROOT, layer={}, env=workflow['env'])
+    assert repo_refusals(ROOT, FORGE, roles) == []
+    config = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
+    for part in pull_request_parts(config):
+        assert workflow['jobs'][f'part-{part}']['name'] == f'tests/{part}'

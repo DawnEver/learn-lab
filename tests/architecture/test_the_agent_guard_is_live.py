@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from dev_lab.dev.famtests import agentguard, injectedtext
+from dev_lab.dev.famtests import agentguard, injectedtext, worktreeplace
 from dev_lab.dev.hooks import DENY_RULES
 
 _ROOT: Final = Path(__file__).resolve().parents[2]
@@ -24,9 +24,11 @@ _SHIPPED: Final = frozenset({
     'BARE-INTERPRETER',
     'BARE-PYTHON',
     'BARE-TEST-INVOCATION',
+    'BOXED-CARGO',  # gained with the 865e22da relock
     'CI-CRON-NEEDS-CONSENT',  # gained 2026-11-18 with the {python} relock
     'COMMIT-HOOKS-RUN',  # shipped with the bc556 kit; actual guard behavior is planted below.
     'CONSENT-CODE-FROM-THE-USER',  # gained 2026-11-07 with dev-lab 83c4f29
+    'ENVIRONMENT-THROUGH-DEP',  # gained with the 865e22da relock
     'FAMILY-REPO-IS-CHECKED-OUT',  # gained 2026-11-22 with the dev-lab e8646709 relock
     'FORGE-WRITE-VIA-CLI',
     'FORGE-WRITE-VIA-GH-API',
@@ -36,6 +38,7 @@ _SHIPPED: Final = frozenset({
     'GIT-STAGE-EVERYTHING',
     'GIT-STASH',
     'HEAVY-IS-THE-MAIN-SESSIONS',  # gained 2026-11-18 with the {python} relock
+    'HOOKS-ARE-WIRED',  # gained with the 865e22da relock
     'HPC-THROUGH-THE-DOOR',  # gained 2026-11-07 with dev-lab 83c4f29
     'LEDGER-WRITES-THROUGH-ITS-DOOR',  # gained 2026-11-26 with the adopt-dev-lab-learn relock
     'MACHINE-FILE-IS-RENDERED',  # gained 2026-11-22 with the dev-lab e8646709 relock
@@ -49,6 +52,7 @@ _SHIPPED: Final = frozenset({
     'RECURSIVE-GREP',
     'REMOTE-WRITE-THROUGH-A-DOOR',  # gained 2026-11-08 with the dev-lab relock
     'REPORTS-LIVE-IN-MEMORY',
+    'SLEEP-POLL',  # gained with the 865e22da relock
     'STATUS-VIA-DOORS',
     'SUBAGENT-NO-PUSH',
     'TRACKED-CITES-NO-EPHEMERAL',  # gained 2026-11-18 with the {python} relock
@@ -65,6 +69,10 @@ _PROSE_ABOUT_A_DENIED_SHAPE: Final = "cat > notes.md <<'MD'\npytest is denied he
 
 def test_the_guard_is_live() -> None:
     agentguard.assert_the_guard_is_live(root=_ROOT)
+
+
+def test_no_linked_worktree_is_nested() -> None:
+    worktreeplace.assert_no_worktree_nests(root=_ROOT)
 
 
 def test_the_committed_rules_are_the_rendered_rules() -> None:

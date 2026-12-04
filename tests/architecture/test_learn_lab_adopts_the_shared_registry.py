@@ -24,8 +24,12 @@ _PROFILE: Final = RepoProfile(
 
 _BRANCHES: Final = TestPath('tests/architecture/test_the_branches_are_the_declared_set.py')
 _HOOKS: Final = TestPath('tests/architecture/test_the_hooks_are_the_family_base.py')
+_TRACKED_ISSUES: Final = TestPath('tests/architecture/test_tracked_issues_use_the_family_plan.py')
 
 _MECHANISMS: Final = {
+    'INTEGRATOR-PLANS-AND-DECIDES': (_TRACKED_ISSUES,),
+    'ONE-TASK-ONE-OWNER-FAN-OUT': (_TRACKED_ISSUES,),
+    'PRIOR-DECISIONS-FIRST': (_TRACKED_ISSUES,),
     'PROJECT-FILES-HAVE-ONE-SOURCE': (TestPath('tests/architecture/test_the_family_config_is_rendered.py'),),
     'RETIRED-NAMES-REGISTERED': (TestPath('tests/architecture/test_retired_names_stay_retired.py'),),
     'NO-LAZY-IMPORT': (LintRule(code='PLC0415'),),

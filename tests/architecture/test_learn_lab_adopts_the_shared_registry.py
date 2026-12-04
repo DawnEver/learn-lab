@@ -27,6 +27,7 @@ _HOOKS: Final = TestPath('tests/architecture/test_the_hooks_are_the_family_base.
 _TRACKED_ISSUES: Final = TestPath('tests/architecture/test_tracked_issues_use_the_family_plan.py')
 
 _MECHANISMS: Final = {
+    'CLOSE-ON-VERIFIED-ORIGIN': (_TRACKED_ISSUES,),
     'INTEGRATOR-PLANS-AND-DECIDES': (_TRACKED_ISSUES,),
     'ONE-TASK-ONE-OWNER-FAN-OUT': (_TRACKED_ISSUES,),
     'PRIOR-DECISIONS-FIRST': (_TRACKED_ISSUES,),

@@ -98,5 +98,16 @@ def test_advance_requires_a_finite_positive_step(constant_rate, dt):
 def test_advance_refuses_to_return_a_state_outside_the_fitted_envelope(constant_rate):
     before = np.full((1, 3), 0.5)
     np.testing.assert_allclose(constant_rate.advance(before, 0.25), 0.75)
-    with pytest.raises(Refused, match='PDE-Net advanced state'):
+    with pytest.raises(Refused, match='PDE-Net (RK4 stage|advanced state)'):
         constant_rate.advance(before, 0.75)
+
+
+def test_advance_refuses_an_outside_rk4_stage_even_if_the_endpoint_is_inside():
+    net = StencilResponse(order=1, kernel=3, accuracy=2, degree=1, dx=1.0, constrained=True, seed=0)
+    with torch.no_grad():
+        net.coefficients.zero_()
+        net.coefficients[net.factors.index((0,))] = -1.0
+    law = FittedPDENet(net, CPU64, BoxEnvelope(np.array([0.0]), np.array([1.0])), [])
+    # For u'=-u and dt=3, RK4 tries -0.25 at its second stage, but returns 0.6875.
+    with pytest.raises(Refused, match='PDE-Net RK4 stage'):
+        law.advance(np.full((1, 3), 0.5), 3.0)

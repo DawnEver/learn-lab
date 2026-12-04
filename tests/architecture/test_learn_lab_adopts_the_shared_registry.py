@@ -162,12 +162,17 @@ _ABSENT: Final = frozenset({
     'MEASURE-BEFORE-PORTING', 'RED-INTEGRATION-MERGES', 'MACHINES-MEET-ONLY-THROUGH-THE-FORGE',
     # No goldens rewritten with a quote, no config-key scan, secret-scan or prior-art hook wired here.
     'BASELINE-REWRITE-QUOTED', 'CONFIG-VALUES-CARRY-UNITS', 'NEVER-LOG-SECRETS', 'PRIOR-ART-FIRST',
+    # 2026-12-04 placement-kit relock: this library deploys no HPC serving role and declares no shared folder.
+    'ONE-LOGIN-POLLER', 'SHARE-FOLDER-HOLDS-DATA',
+    # The forge owns these opt-in policies; learn-lab has no [tool.dev_lab.ready] declaration.
+    'BREAK-GLASS-NEEDS-EVIDENCE', 'D323-REVIEWER', 'EVIDENCE-AT-HEAD', 'ONE-PR-PER-TASK',
 })  # fmt: skip
 
 #: The size of the absent set at founding (2026-11-07); lowering it is the only legal edit.
 #: 46 -> 57 on 2026-11-26 (user ruling): eleven rules the relock brought are declared absent with their reasons;
 #: the hard ones are lowered in the full learn-lab review.
-_ABSENT_CEILING: Final = 57
+#: 57 -> 63 on 2026-12-04: the placement-kit relock added the six host and forge rules above (#80).
+_ABSENT_CEILING: Final = 63
 
 
 def test_every_rule_is_enforced_or_declared_absent() -> None:

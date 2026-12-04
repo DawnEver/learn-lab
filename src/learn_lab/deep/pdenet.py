@@ -222,6 +222,10 @@ class FittedPDENet:
             return numpy(self.net(self._require(u)))
 
     def advance(self, u: np.ndarray, dt: float) -> np.ndarray:
-        """``u (n, N)`` advanced by one RK4 step of *dt* under the learned law."""
+        """Advance one positive RK4 step, refusing to return an out-of-domain state."""
+        if not math.isfinite(dt) or dt <= 0.0:
+            refuse(f'a PDE-Net advance needs a finite positive time step, got {dt}')
         with torch.no_grad():
-            return numpy(_rk4(self.net, self._require(u), dt))
+            advanced = numpy(_rk4(self.net, self._require(u), dt))
+        self.envelope.require(advanced.reshape(-1, 1), 'the PDE-Net advanced state')
+        return advanced

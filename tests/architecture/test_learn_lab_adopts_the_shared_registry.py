@@ -27,6 +27,7 @@ _HOOKS: Final = TestPath('tests/architecture/test_the_hooks_are_the_family_base.
 _TRACKED_ISSUES: Final = TestPath('tests/architecture/test_tracked_issues_use_the_family_plan.py')
 
 _MECHANISMS: Final = {
+    'EVIDENCE-OUTLIVES-OUTPUT': (TestPath('tests/architecture/test_evidence_outlives_output.py'),),
     'ONE-BRANCH-ONE-OWNER': (TestPath('tests/architecture/test_a_task_branch_has_one_owner.py'),),
     'CLOSE-ON-VERIFIED-ORIGIN': (_TRACKED_ISSUES,),
     'INTEGRATOR-PLANS-AND-DECIDES': (_TRACKED_ISSUES,),

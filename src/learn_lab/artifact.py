@@ -264,7 +264,7 @@ def _resolve(path: object) -> type:
         refuse(f'an artifact names only learn_lab classes, got {path!r}')
     try:
         cls = vars(importlib.import_module(module))[name]
-    except (ImportError, KeyError):
+    except ImportError, KeyError:
         refuse(f'{path!r} names no class of this learn-lab')
     if not isinstance(cls, type) or not (dataclasses.is_dataclass(cls) or issubclass(cls, enum.Enum)):
         refuse(f'{path!r} is neither a dataclass nor an enum; an artifact rebuilds only those')
@@ -348,7 +348,7 @@ def _git_commit() -> dict | None:
             check=True,
             timeout=10,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     return {'sha': sha.stdout.strip(), 'dirty': bool(dirty.stdout.strip())}
 

@@ -7,11 +7,13 @@ scale trade off and the coefficient is not identified. Pinned to CPU float64.
 
 import numpy as np
 import pytest
+import torch
 
 from learn_lab.deep.fit import Schedule
-from learn_lab.deep.pdenet import PDENet
+from learn_lab.deep.pdenet import FittedPDENet, PDENet, StencilResponse
 from learn_lab.deep.runtime import Runtime
 from learn_lab.errors import Refused
+from learn_lab.validity import BoxEnvelope
 
 pytestmark = pytest.mark.torch
 
@@ -74,6 +76,45 @@ def test_a_state_outside_the_envelope_is_refused(pairs):
         fitted.rate(pairs[0][:1] + 100.0)
 
 
+@pytest.mark.parametrize(('dt', 'dx'), [(float('inf'), 0.1), (0.1, float('inf'))])
+def test_fit_refuses_nonfinite_grid_spacing_before_training(dt, dx):
+    snapshots = np.zeros((1, POINTS))
+    with pytest.raises(Refused, match='finite positive dt and dx'):
+        PDENet(runtime=CPU64).fit(snapshots, snapshots, dt=dt, dx=dx)
+
+
 def test_a_stencil_too_short_for_its_order_is_refused():
     with pytest.raises(Refused):
         PDENet(order=2, kernel=3, accuracy=2)
+
+
+@pytest.fixture
+def constant_rate():
+    net = StencilResponse(order=1, kernel=3, accuracy=2, degree=0, dx=1.0, constrained=True, seed=0)
+    with torch.no_grad():
+        net.coefficients[net.factors.index(())] = 1.0
+    return FittedPDENet(net, CPU64, BoxEnvelope(np.array([0.0]), np.array([1.0])), [])
+
+
+@pytest.mark.parametrize('dt', [0.0, -0.25, np.inf, np.nan])
+def test_advance_requires_a_finite_positive_step(constant_rate, dt):
+    with pytest.raises(Refused, match='finite positive time step'):
+        constant_rate.advance(np.full((1, 3), 0.5), dt)
+
+
+def test_advance_refuses_to_return_a_state_outside_the_fitted_envelope(constant_rate):
+    before = np.full((1, 3), 0.5)
+    np.testing.assert_allclose(constant_rate.advance(before, 0.25), 0.75)
+    with pytest.raises(Refused, match='PDE-Net (RK4 stage|advanced state)'):
+        constant_rate.advance(before, 0.75)
+
+
+def test_advance_refuses_an_outside_rk4_stage_even_if_the_endpoint_is_inside():
+    net = StencilResponse(order=1, kernel=3, accuracy=2, degree=1, dx=1.0, constrained=True, seed=0)
+    with torch.no_grad():
+        net.coefficients.zero_()
+        net.coefficients[net.factors.index((0,))] = -1.0
+    law = FittedPDENet(net, CPU64, BoxEnvelope(np.array([0.0]), np.array([1.0])), [])
+    # For u'=-u and dt=3, RK4 tries -0.25 at its second stage, but returns 0.6875.
+    with pytest.raises(Refused, match='PDE-Net RK4 stage'):
+        law.advance(np.full((1, 3), 0.5), 3.0)

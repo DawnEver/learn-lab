@@ -17,6 +17,7 @@ off and the PDE's coefficients are not identified. The envelope is the box of ``
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -92,7 +93,7 @@ class StencilResponse(nn.Module):
         return torch.einsum('t,ntx->nx', self.coefficients * self.mask.to(u.dtype), self.features(u))
 
 
-def _rk4(net: StencilResponse, u: torch.Tensor, dt: float) -> torch.Tensor:
+def _rk4(net: Callable[[torch.Tensor], torch.Tensor], u: torch.Tensor, dt: float) -> torch.Tensor:
     k1 = net(u)
     k2 = net(u + dt / 2 * k1)
     k3 = net(u + dt / 2 * k2)
@@ -138,8 +139,8 @@ class PDENet:
         u1 = require_finite(np.asarray(after, float), 'the snapshots after')
         if u0.ndim != 2 or u0.shape != u1.shape or not len(u0) or u0.shape[1] < self.kernel:
             refuse(f'a PDE-Net is fitted on pairs (n, N >= {self.kernel}) of one shape, got {u0.shape}, {u1.shape}')
-        if not (dt > 0 and dx > 0):
-            refuse(f'a PDE grid has dt > 0 and dx > 0, got {dt}, {dx}')
+        if not (math.isfinite(dt) and math.isfinite(dx) and dt > 0 and dx > 0):
+            refuse(f'a PDE grid needs finite positive dt and dx, got {dt}, {dx}')
         rt = self.runtime
         rt.seeded()
         net = StencilResponse(
@@ -222,6 +223,15 @@ class FittedPDENet:
             return numpy(self.net(self._require(u)))
 
     def advance(self, u: np.ndarray, dt: float) -> np.ndarray:
-        """``u (n, N)`` advanced by one RK4 step of *dt* under the learned law."""
+        """Advance one positive RK4 step inside the fitted envelope, including its intermediate queries."""
+        if not math.isfinite(dt) or dt <= 0.0:
+            refuse(f'a PDE-Net advance needs a finite positive time step, got {dt}')
+
+        def checked_rate(state: torch.Tensor) -> torch.Tensor:
+            self.envelope.require(numpy(state).reshape(-1, 1), 'the PDE-Net RK4 stage')
+            return self.net(state)
+
         with torch.no_grad():
-            return numpy(_rk4(self.net, self._require(u), dt))
+            advanced = numpy(_rk4(checked_rate, self._require(u), dt))
+        self.envelope.require(advanced.reshape(-1, 1), 'the PDE-Net advanced state')
+        return advanced

@@ -30,16 +30,12 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.special import ndtri
 
-from learn_lab.errors import refuse
+from learn_lab.errors import refuse, require_finite
 from learn_lab.models.response.gaussian_process import FittedGaussianProcess
-from learn_lab.protocol import Fitted, Give, Prediction, Surrogate, training_data
+from learn_lab.protocol import Fitted, Give, Prediction, Surrogate, _observation_pair, training_data
 from learn_lab.validity import BoxEnvelope
 
 __all__ = ['ConformalInterval', 'IntervalReport', 'conformal', 'jackknife', 'split_conformal']
-
-#: Dimensionless slack on the rank ``(n + 1) c``: ``0.9 * 10`` is ``9.000000000000002`` in floating point, and
-#: a rank that rounds up past an exact integer would demand one more row than the definition does.
-_ROUNDING = 1e-9
 
 
 def _coverage(coverage: float) -> float:
@@ -48,18 +44,14 @@ def _coverage(coverage: float) -> float:
     return float(coverage)
 
 
-def _matrix(values: object) -> np.ndarray:
-    array = np.asarray(values, dtype=float)
-    return array[:, None] if array.ndim == 1 else array
-
-
 def _spread(prediction: Prediction) -> np.ndarray:
     """The prediction's sd per row and output, or ones when it carries no variance."""
     if prediction.variance is None:
         return np.ones_like(prediction.mean)
-    if np.any(prediction.variance <= 0):
+    variance = require_finite(prediction.variance, 'predicted variance')
+    if np.any(variance <= 0):
         refuse('a conformal score divides by the predicted sd; it needs a variance > 0 at every point')
-    return np.sqrt(prediction.variance)
+    return np.sqrt(variance)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,8 +82,11 @@ class ConformalInterval:
             )
         if prediction.mean.shape[1] != self.quantile.size:
             refuse(f'calibrated for {self.quantile.size} output(s), the prediction has {prediction.mean.shape[1]}')
-        half = self.quantile * _spread(prediction)
-        return prediction.mean - half, prediction.mean + half
+        spread = _spread(prediction)
+        with np.errstate(over='ignore', invalid='ignore', under='ignore'):
+            half = self.quantile * spread
+            lower, upper = prediction.mean - half, prediction.mean + half
+        return require_finite(lower, 'conformal lower endpoint'), require_finite(upper, 'conformal upper endpoint')
 
     @property
     def widening(self) -> np.ndarray:
@@ -100,27 +95,41 @@ class ConformalInterval:
 
     def report(self, measured: object, prediction: Prediction) -> IntervalReport:
         """Empirical coverage and sharpness on *measured* -- rows held out of the fit AND of the calibration."""
-        m = _matrix(measured)
-        if m.shape != prediction.mean.shape:
-            refuse(f'measured {m.shape} and predicted {prediction.mean.shape} values must have one shape')
+        m, _ = _observation_pair(measured, prediction.mean)
         lower, upper = self.interval(prediction)
         inside = (m >= lower) & (m <= upper)
-        return IntervalReport(self.coverage, inside.mean(axis=0), (upper - lower).mean(axis=0), len(m))
+        with np.errstate(over='ignore', under='ignore'):
+            width = (upper - lower).mean(axis=0)
+            large = ~np.isfinite(width)
+            if large.any():
+                # A large range or sum may overflow even when their mean is representable.
+                width[large] = (upper[:, large] / len(m) - lower[:, large] / len(m)).sum(axis=0)
+        return IntervalReport(self.coverage, inside.mean(axis=0), require_finite(width, 'conformal width'), len(m))
 
 
 def conformal(measured: object, prediction: Prediction, *, coverage: float) -> ConformalInterval:
     """The interval at *coverage* calibrated on rows the model was NOT fitted on (see the module docstring)."""
     coverage = _coverage(coverage)
-    m = _matrix(measured)
-    if m.shape != prediction.mean.shape:
-        refuse(f'measured {m.shape} and predicted {prediction.mean.shape} values must have one shape')
+    m, mean = _observation_pair(measured, prediction.mean)
     n = len(m)
-    rank = int(np.ceil((n + 1) * coverage - _ROUNDING))
+    base = int((n + 1) * coverage)
+    # Compare in probability space: the product can round on either side of an integer.
+    # Do not subtract a fixed epsilon, which can erase a positive rank or a crossed boundary.
+    rank = base + int(coverage > base / (n + 1))
     if rank > n:
-        least = int(np.ceil(coverage / (1 - coverage) - _ROUNDING))
+        base = int(coverage / (1 - coverage))
+        least = base + int(coverage > base / (base + 1))
         refuse(f'a {coverage} conformal interval needs at least {least} rows, got {n}')
-    scores = np.sort(np.abs(m - prediction.mean) / _spread(prediction), axis=0)
-    return ConformalInterval(coverage, scores[rank - 1], n, prediction.variance is not None)
+    spread = _spread(prediction)
+    with np.errstate(over='ignore', under='ignore'):
+        difference = m - mean
+        scores = np.abs(difference) / spread
+        large = ~np.isfinite(difference)
+        if large.any():
+            # These operands have opposite signs; scaling first can preserve the standardized difference.
+            scores[large] = np.abs(m[large] / spread[large] - mean[large] / spread[large])
+    quantile = require_finite(np.sort(scores, axis=0)[rank - 1], 'conformal score quantile')
+    return ConformalInterval(coverage, quantile, n, prediction.variance is not None)
 
 
 def split_conformal(

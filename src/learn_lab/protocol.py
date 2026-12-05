@@ -96,6 +96,26 @@ class Surrogate(Protocol):
     def fit(self, x: np.ndarray, y: np.ndarray, *, domain: BoxEnvelope | None = None) -> Fitted: ...
 
 
+def _observation_pair(measured: object, predicted: object) -> tuple[np.ndarray, np.ndarray]:
+    """Matched finite values for scoring; a vector denotes one output."""
+
+    def matrix(values: object, role: str) -> np.ndarray:
+        try:
+            array = np.asarray(values, dtype=float)
+        except (TypeError, ValueError, OverflowError) as error:
+            refuse(f'{role} values need a rectangular numeric array: {error}')
+        if array.ndim == 1:
+            array = array[:, None]
+        if array.ndim != 2 or array.size == 0:
+            refuse(f'{role} values need nonempty (rows, outputs), got {array.shape}')
+        return require_finite(array, f'{role} values')
+
+    m, p = matrix(measured, 'measured'), matrix(predicted, 'predicted')
+    if m.shape != p.shape:
+        refuse(f'measured {m.shape} and predicted {p.shape} values must have one shape')
+    return m, p
+
+
 def training_data(
     x: object, y: object, domain: BoxEnvelope | None = None
 ) -> tuple[np.ndarray, np.ndarray, BoxEnvelope]:

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from learn_lab.equation import SparseRegression, polynomial_library, time_derivative
+from learn_lab.equation import Library, Monomial, SparseRegression, polynomial_library, time_derivative
 from learn_lab.errors import Refused
 
 SIGMA, RHO, BETA = 10.0, 28.0, 8.0 / 3.0
@@ -66,6 +66,52 @@ def test_the_library_names_its_terms_and_a_mismatched_width_is_refused():
     np.testing.assert_array_equal(library.evaluate(np.array([[2.0, 3.0]])), [[1, 2, 3, 4, 6, 9]])
     with pytest.raises(Refused, match='variables'):
         library.evaluate(np.zeros((1, 3)))
+
+
+@pytest.mark.parametrize('names', [('torque', 'torque'), ('torque', '')])
+def test_library_states_must_have_distinct_names(names) -> None:
+    with pytest.raises(Refused, match='state variables.*distinct nonempty names'):
+        Library(names, ('term',), (Monomial((0,)),))
+
+
+@pytest.mark.parametrize('degree', [0, 1])
+def test_polynomial_library_refuses_a_non_string_state_before_naming_terms(degree) -> None:
+    with pytest.raises(Refused, match='state variables.*distinct nonempty names'):
+        polynomial_library(('speed', None), degree=degree)
+
+
+@pytest.mark.parametrize('name', ['', '  ', None, ['rate']])
+def test_library_refuses_an_unnamed_term_before_assembling_the_law(name) -> None:
+    with pytest.raises(Refused, match='library term names.*nonempty strings'):
+        Library(('speed',), (name,), (Monomial((0,)),))
+
+
+@pytest.mark.parametrize('factor', [-1, 2, 0.5, True])
+def test_library_refuses_an_invalid_monomial_binding_by_term_and_factor(factor) -> None:
+    with pytest.raises(Refused, match=r"'rate_term'.*factor.*zero-based"):
+        Library(('torque', 'speed'), ('rate_term',), (Monomial((factor,)),))
+
+
+def test_library_keeps_powers_constants_and_callable_terms() -> None:
+    library = Library(
+        ('torque', 'speed'),
+        ('bias', 'speed squared', 'difference'),
+        (Monomial(()), Monomial((np.int64(1), 1)), lambda states: states[:, 0] - states[:, 1]),
+    )
+    np.testing.assert_array_equal(library.evaluate([[2.0, 3.0]]), [[1.0, 9.0, -1.0]])
+
+
+def test_sparse_identification_refuses_a_scalar_state_before_indexing_its_rows() -> None:
+    library = polynomial_library(('x',), degree=1)
+    with pytest.raises(Refused, match='states.*one column per library variable'):
+        SparseRegression().fit(library, np.array(2.0), np.zeros((3, 1)))
+
+
+@pytest.mark.parametrize('result', [np.zeros((3, 1)), np.array([0.0, np.inf, 0.0])])
+def test_library_names_a_malformed_callable_term_before_fitting(result: np.ndarray) -> None:
+    library = Library(('x',), ('bad term',), (lambda _states: result,))
+    with pytest.raises(Refused, match=r"library term 'bad term'.*(one value per row|finite)"):
+        SparseRegression().fit(library, np.array([[0.0], [1.0], [2.0]]), np.zeros((3, 1)))
 
 
 def test_time_derivative_is_second_order_accurate():

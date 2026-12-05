@@ -76,6 +76,13 @@ def test_a_state_outside_the_envelope_is_refused(pairs):
         fitted.rate(pairs[0][:1] + 100.0)
 
 
+@pytest.mark.parametrize(('dt', 'dx'), [(float('inf'), 0.1), (0.1, float('inf'))])
+def test_fit_refuses_nonfinite_grid_spacing_before_training(dt, dx):
+    snapshots = np.zeros((1, POINTS))
+    with pytest.raises(Refused, match='finite positive dt and dx'):
+        PDENet(runtime=CPU64).fit(snapshots, snapshots, dt=dt, dx=dx)
+
+
 def test_a_stencil_too_short_for_its_order_is_refused():
     with pytest.raises(Refused):
         PDENet(order=2, kernel=3, accuracy=2)

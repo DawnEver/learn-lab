@@ -139,8 +139,8 @@ class PDENet:
         u1 = require_finite(np.asarray(after, float), 'the snapshots after')
         if u0.ndim != 2 or u0.shape != u1.shape or not len(u0) or u0.shape[1] < self.kernel:
             refuse(f'a PDE-Net is fitted on pairs (n, N >= {self.kernel}) of one shape, got {u0.shape}, {u1.shape}')
-        if not (dt > 0 and dx > 0):
-            refuse(f'a PDE grid has dt > 0 and dx > 0, got {dt}, {dx}')
+        if not (math.isfinite(dt) and math.isfinite(dx) and dt > 0 and dx > 0):
+            refuse(f'a PDE grid needs finite positive dt and dx, got {dt}, {dx}')
         rt = self.runtime
         rt.seeded()
         net = StencilResponse(

@@ -18,6 +18,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from numbers import Integral
 
 import numpy as np
 from numerics_lab.linear.dense import least_squares
@@ -39,7 +40,7 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class Monomial:
-    """A candidate term as data: the product of the variables at ``factors`` (repeats are powers; none is 1).
+    """A candidate term as data: the product at zero-based ``factors`` (repeats are powers; none is 1).
 
     A term that is data persists with the law it identified (:mod:`learn_lab.artifact`); any other callable
     remains a valid term, and a law built on one is refused at save, naming it.
@@ -60,14 +61,37 @@ class Library:
     terms: tuple[Callable[[np.ndarray], np.ndarray], ...]
 
     def __post_init__(self) -> None:
-        if len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
+        _require_named_states(self.variables)
+        width = len(self.variables)
+        if any(not isinstance(name, str) or not name.strip() for name in self.names):
+            refuse(f'library term names must be nonempty strings, got {self.names}')
+        if not self.names or len(self.names) != len(self.terms) or len(set(self.names)) != len(self.names):
             refuse(f'a library names each of its terms once, got {self.names} for {len(self.terms)} terms')
+        for name, term in zip(self.names, self.terms, strict=True):
+            if isinstance(term, Monomial):
+                for factor in term.factors:
+                    if isinstance(factor, bool) or not isinstance(factor, Integral) or not 0 <= factor < width:
+                        refuse(
+                            f'library term {name!r} has factor {factor!r}; use zero-based indices of {self.variables}'
+                        )
 
     def evaluate(self, x: np.ndarray) -> np.ndarray:
         x = np.asarray(x, float)
         if x.ndim != 2 or x.shape[1] != len(self.variables):
             refuse(f'a library over variables {self.variables} takes (n, {len(self.variables)}), got {x.shape}')
-        return np.stack([term(x) for term in self.terms], axis=1)
+        columns = []
+        for name, term in zip(self.names, self.terms, strict=True):
+            column = np.asarray(term(x))
+            if column.shape != (len(x),):
+                refuse(f'library term {name!r} needs one value per row, got {column.shape}')
+            columns.append(require_finite(column, f'library term {name!r}'))
+        return np.stack(columns, axis=1)
+
+
+def _require_named_states(variables: tuple[str, ...]) -> None:
+    unnamed = any(not isinstance(name, str) or not name.strip() for name in variables)
+    if unnamed or len(set(variables)) != len(variables):
+        refuse(f'library state variables need distinct nonempty names, got {variables}')
 
 
 def polynomial_library(variables: Sequence[str], *, degree: int) -> Library:
@@ -75,6 +99,7 @@ def polynomial_library(variables: Sequence[str], *, degree: int) -> Library:
     if degree < 0:
         refuse(f'a polynomial degree is >= 0, got {degree}')
     variables = tuple(variables)
+    _require_named_states(variables)
     names, terms = [], []
     for d in range(degree + 1):
         for combo in itertools.combinations_with_replacement(range(len(variables)), d):
@@ -159,6 +184,8 @@ class SparseRegression:
             refuse(f'targets are distinct variables of {library.variables}, got {targets}')
         x = require_finite(np.asarray(states, float), 'the states')
         y = require_finite(np.asarray(rates, float), 'the rates')
+        if x.ndim != 2 or x.shape[1] != len(library.variables):
+            refuse(f'states need one column per library variable {library.variables}, got {x.shape}')
         if y.shape != (x.shape[0], len(targets)) or x.shape[0] <= len(library.names):
             refuse(
                 f'identification needs one rate per target {targets} per state row and more rows than terms; '

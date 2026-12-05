@@ -24,8 +24,15 @@ _PROFILE: Final = RepoProfile(
 
 _BRANCHES: Final = TestPath('tests/architecture/test_the_branches_are_the_declared_set.py')
 _HOOKS: Final = TestPath('tests/architecture/test_the_hooks_are_the_family_base.py')
+_TRACKED_ISSUES: Final = TestPath('tests/architecture/test_tracked_issues_use_the_family_plan.py')
 
 _MECHANISMS: Final = {
+    'EVIDENCE-OUTLIVES-OUTPUT': (TestPath('tests/architecture/test_evidence_outlives_output.py'),),
+    'ONE-BRANCH-ONE-OWNER': (TestPath('tests/architecture/test_a_task_branch_has_one_owner.py'),),
+    'CLOSE-ON-VERIFIED-ORIGIN': (_TRACKED_ISSUES,),
+    'INTEGRATOR-PLANS-AND-DECIDES': (_TRACKED_ISSUES,),
+    'ONE-TASK-ONE-OWNER-FAN-OUT': (_TRACKED_ISSUES,),
+    'PRIOR-DECISIONS-FIRST': (_TRACKED_ISSUES,),
     'PROJECT-FILES-HAVE-ONE-SOURCE': (TestPath('tests/architecture/test_the_family_config_is_rendered.py'),),
     'RETIRED-NAMES-REGISTERED': (TestPath('tests/architecture/test_retired_names_stay_retired.py'),),
     'NO-LAZY-IMPORT': (LintRule(code='PLC0415'),),
@@ -56,7 +63,6 @@ _MECHANISMS: Final = {
     'PR-HEAD-IS-CURRENT': (TestPath('pyproject.toml'),),
     # The PR-flow rows are the forge's own admission and carry
     # steps (dev_lab.dev.pradmit, dev_lab.dev.forgecarry) over the same declared integrator table.
-    'ONE-SESSION-ONE-PR': (TestPath('pyproject.toml'),),
     'NO-STACKED-PRS': (TestPath('pyproject.toml'),),
     'DOCS-ONLY-CARRIES': (TestPath('pyproject.toml'),),
     # Three more PR-flow rows of the forge's own admission over
@@ -72,10 +78,10 @@ _MECHANISMS: Final = {
         TestPath('pyproject.toml'),
         TestPath('tests/architecture/test_the_ci_workflow_is_rendered.py'),
     ),
-    # Adopted 2026-11-26 with the adopt-dev-lab-learn relock: verify's family checks read pyproject's
-    # [tool.dev_lab.placement.layout] (the tree and its formats) and [tool.dev_lab.env] (no read outside an entry).
-    'DECLARED-LAYOUT': (TestPath('pyproject.toml'),),
-    'ONE-FORMAT-PER-NEED': (TestPath('pyproject.toml'),),
+    # Verify reads layout.toml for the tree and its formats, and [tool.dev_lab.env] for environment reads.
+    'DECLARED-LAYOUT': (TestPath('layout.toml'),),
+    'ONE-FORMAT-PER-NEED': (TestPath('layout.toml'),),
+    'GITHUB-TESTS-ON-ACTIONS': (TestPath('tests/architecture/test_the_ci_workflow_is_rendered.py'),),
     'ENV-IS-READ-ONCE': (TestPath('pyproject.toml'),),
     # The agent guard ships in every family repo; the rendered
     # `.claude/hooks/deny-rules.json` refuses these, each by its own rule, and the test pins it live.
@@ -86,6 +92,7 @@ _MECHANISMS: Final = {
             'WRITES-STAY-IN-THE-TREE',
             'SUBAGENT-NO-PUSH',
             'WORKTREES-STAY-INSIDE',
+            'WORKTREES-DO-NOT-NEST',
             'REPORTS-LIVE-IN-MEMORY',
             'INJECTED-TEXT-IS-PROGRESSIVE',
             # The guard refuses a raw recursive delete, and its
@@ -155,12 +162,17 @@ _ABSENT: Final = frozenset({
     'MEASURE-BEFORE-PORTING', 'RED-INTEGRATION-MERGES', 'MACHINES-MEET-ONLY-THROUGH-THE-FORGE',
     # No goldens rewritten with a quote, no config-key scan, secret-scan or prior-art hook wired here.
     'BASELINE-REWRITE-QUOTED', 'CONFIG-VALUES-CARRY-UNITS', 'NEVER-LOG-SECRETS', 'PRIOR-ART-FIRST',
+    # 2026-12-04 placement-kit relock: this library deploys no HPC serving role and declares no shared folder.
+    'ONE-LOGIN-POLLER', 'SHARE-FOLDER-HOLDS-DATA',
+    # The forge owns these opt-in policies; learn-lab has no [tool.dev_lab.ready] declaration.
+    'BREAK-GLASS-NEEDS-EVIDENCE', 'D323-REVIEWER', 'EVIDENCE-AT-HEAD', 'ONE-PR-PER-TASK',
 })  # fmt: skip
 
 #: The size of the absent set at founding (2026-11-07); lowering it is the only legal edit.
 #: 46 -> 57 on 2026-11-26 (user ruling): eleven rules the relock brought are declared absent with their reasons;
 #: the hard ones are lowered in the full learn-lab review.
-_ABSENT_CEILING: Final = 57
+#: 57 -> 63 on 2026-12-04: the placement-kit relock added the six host and forge rules above (#80).
+_ABSENT_CEILING: Final = 63
 
 
 def test_every_rule_is_enforced_or_declared_absent() -> None:

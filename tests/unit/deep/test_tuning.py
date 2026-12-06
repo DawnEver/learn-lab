@@ -14,7 +14,7 @@ from learn_lab.deep.registry import DEEP
 from learn_lab.errors import Refused
 from learn_lab.point_graph import intervals, mesh_graph
 from learn_lab.registry import family
-from learn_lab.tuning import objective
+from learn_lab.tuning import Fidelity, objective
 
 pytestmark = pytest.mark.torch
 
@@ -130,3 +130,14 @@ def test_a_response_family_takes_no_checkpoint(tmp_path):
     x = RNG.uniform(-1, 1, (10, 2))
     with pytest.raises(Refused, match='checkpoint'):
         objective('polynomial', x, x[:, :1], checkpoint=Checkpoint(tmp_path, every=1))
+
+
+def test_a_steps_fidelity_scales_the_adam_budget_and_its_full_level_is_exact():
+    x = RNG.uniform(-1, 1, (24, 2))
+    y = (x @ np.array([1.0, -2.0]))[:, None]
+    steps = Fidelity('steps', {'short': 1, 'full': 200})
+    setting = {'width': 8, 'depth': 1, 'members': 1, 'steps': 200, 'learning_rate': 1e-2}
+    plain = objective('deep_ensemble', x, y, k=3, seed=0)
+    graded = objective('deep_ensemble', x, y, k=3, seed=0, fidelity=steps)
+    assert graded(setting, 'full') == plain(setting)
+    assert graded(setting, 'short') > graded(setting, 'full')

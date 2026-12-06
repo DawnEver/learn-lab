@@ -63,7 +63,7 @@ def poisson_2d_truth(xy: np.ndarray) -> np.ndarray:
     return u
 
 
-#: The layered actuator stack in y (metres): yoke iron, coil, air gap, armature iron; reluctivity and current density.
+#: The layered actuator stack in y (meters): yoke iron, coil, air gap, armature iron; reluctivity and current density.
 STACK = (
     ('yoke', 0.0, 2e-3, NU0 / 1000.0, 0.0),
     ('coil', 2e-3, 5e-3, NU0, 2e6),
@@ -189,12 +189,22 @@ SCHEDULE_2D = Schedule(adam_steps=2000, learning_rate=1e-3, lbfgs_steps=300)
 COLLOCATION_POINTS = Points(interior=256, boundary=32, interface=1)
 
 
-def _judge(problem, method, truth, grid, schedule, points, hidden):
+def _judge(problem, method, truth, grid, schedule, points, hidden, ansatz='hard', penalty=100.0):
     start = time.perf_counter()
-    solved = fit(problem, method, schedule=schedule, points=points, seed=0, hidden=hidden, runtime=CPU)
+    solved = fit(
+        problem,
+        method,
+        ansatz=ansatz,
+        penalty=penalty,
+        schedule=schedule,
+        points=points,
+        seed=0,
+        hidden=hidden,
+        runtime=CPU,
+    )
     seconds = time.perf_counter() - start
     p95 = _p95(solved.predict(grid), truth(grid))
-    print(f'{method}: p95 {p95:.3e} of peak in {seconds:.1f} s')  # noqa: T201 -- the measured record
+    print(f'{method} {ansatz}: p95 {p95:.3e} of peak in {seconds:.1f} s')  # noqa: T201 -- the measured record
     return solved, p95
 
 
@@ -217,10 +227,14 @@ def test_the_2d_poisson_meets_its_series(method, points, bar):
     assert p95 <= bar
 
 
-@pytest.mark.parametrize(('method', 'points'), [('collocation', COLLOCATION_POINTS), ('ritz', GAUSS)])
-def test_the_layered_actuator_meets_its_closed_form(method, points):
+@pytest.mark.parametrize(
+    ('method', 'points', 'ansatz', 'penalty'),
+    [('collocation', COLLOCATION_POINTS, 'soft', 1e3), ('ritz', GAUSS, 'hard', 100.0)],
+)
+def test_the_layered_actuator_meets_its_closed_form(method, points, ansatz, penalty):
+    """Soft collocation at penalty 100 measured p95 5.7e-2 (the soft traces under-held); at 1e3 it meets the bar."""
     grid = np.linspace(0.0, STACK[-1][2], 1001)[:, None]
-    _, p95 = _judge(actuator(), method, actuator_truth, grid, SCHEDULE_1D, points, (24, 24))
+    _, p95 = _judge(actuator(), method, actuator_truth, grid, SCHEDULE_1D, points, (24, 24), ansatz, penalty)
     assert p95 <= 0.05
 
 

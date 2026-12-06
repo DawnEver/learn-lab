@@ -1,7 +1,7 @@
-"""A DECLARED stationary scalar field problem, fitted by collocation (PINN) or energy minimisation (deep Ritz).
+"""A DECLARED stationary scalar field problem, fitted by collocation (PINN) or energy minimization (deep Ritz).
 
 ``fit(problem, method, *, ansatz, schedule, points, seed) -> SolvedField`` is the one entry. The problem is data: a
-:class:`FieldProblem` of :class:`Region` s (an interval in 1-D, a simple polygon in 2-D, SI metres) each carrying a
+:class:`FieldProblem` of :class:`Region` s (an interval in 1-D, a simple polygon in 2-D, SI meters) each carrying a
 constant ``coefficient`` ``k`` (a reluctivity, a conductivity) and ``source`` ``f`` (a current density, a heat
 source), and :class:`Trace` s on boundary segments -- ``dirichlet`` (``u = value``) or ``neumann``
 (``k du/dn = value``, ``n`` outward) -- for ``-div(k grad u) = f`` in every region. Interfaces are DERIVED: wherever
@@ -12,10 +12,10 @@ trains in :meth:`PhysicsInformedField.fit <learn_lab.deep.physics.PhysicsInforme
 loop; this module owns only the declaration and its physics. Its options, each kept selectable:
 
 - ``method``: ``'collocation'`` squares the strong-form residual per region, the interface flux jump, the Neumann
-  residual and (soft) the Dirichlet and continuity mismatches; ``'ritz'`` minimises
+  residual and (soft) the Dirichlet and continuity mismatches; ``'ritz'`` minimizes
   ``sum_r int (k/2 |grad u|^2 - f u) - int_N h u`` -- interface flux and Neumann conditions are its stationarity and
   never stated (:func:`test_the_ritz_first_variation_equals_the_weak_residual` checks the first variation);
-- ``ansatz``: ``'soft'`` penalises the essential conditions with the declared ``penalty`` (a dimensionless weight);
+- ``ansatz``: ``'soft'`` penalizes the essential conditions with the declared ``penalty`` (a dimensionless weight);
   ``'hard'`` builds them in: ``u_r = g + d (N_0 + psi N_r)`` -- ``d`` the product of the Dirichlet segments'
   approximate distances (Sukumar & Srivastava 2022), ``g`` their transfinite lift, ``psi_r`` the product of the
   signed line distances to region ``r``'s own interfaces over its span, so the shared trace ``N_0`` makes continuity exact;
@@ -36,6 +36,11 @@ coefficients -- the series coefficient of a stack: a field is as large as its mo
 whole current density was 1/600 of its scale), a flux's ``k_ref U / L``, a trace's or continuity's ``U``, the energy's ``k_ref U^2 L^(dim - 2)``;
 the network's raw
 columns are in units of ``U``.
+
+KNOWN LIMIT: collocation under the HARD ansatz does not converge on the layered actuator (four layers, reluctivity
+1:1000): it stalls at loss 3e-2 on a near-zero field, p95 ~1.0 of peak (2000 Adam + 300 L-BFGS, 49 s), while the soft
+ansatz meets the closed form and Ritz meets it under the hard one. Use ``ansatz='soft'`` for collocation across
+strong coefficient jumps.
 
 A :class:`SolvedField` holds the network and the declaration, so it is an artifact (:mod:`learn_lab.artifact`)
 even under a hard ansatz: the ansatz is rebuilt from the problem, never stored as code.
@@ -78,7 +83,7 @@ def _vertices(points: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...
 
 @dataclass(frozen=True, slots=True)
 class Region:
-    """One material region: ``vertices`` -- an interval ``((a,), (b,))`` in 1-D, a simple polygon in 2-D, metres --
+    """One material region: ``vertices`` -- an interval ``((a,), (b,))`` in 1-D, a simple polygon in 2-D, meters --
     its constant ``coefficient`` ``k > 0`` and ``source`` ``f``, each in the problem's own units.
     """
 
@@ -195,7 +200,7 @@ class FieldProblem:
 
     @property
     def length(self) -> float:
-        """The domain's largest span, metres."""
+        """The domain's largest span, meters."""
         d = self.domain
         return float(np.max(d.upper - d.lower))
 
@@ -224,7 +229,7 @@ class FieldProblem:
 
 
 def _overlap(ea: np.ndarray, eb: np.ndarray, tol: float) -> np.ndarray | None:
-    """The common part of two edges (1-D: equal ends; 2-D: colinear segments overlapping by more than *tol*)."""
+    """The common part of two edges (1-D: equal ends; 2-D: collinear segments overlapping by more than *tol*)."""
     if ea.shape[1] == 1:
         return ea if abs(ea[0, 0] - eb[0, 0]) <= tol else None
     d = ea[1] - ea[0]
@@ -321,8 +326,8 @@ class _Geometry:
         a, b = s[0], s[1]
         span = torch.linalg.norm(b - a)
         f = ((x[:, :1] - a[0]) * (b[1] - a[1]) - (x[:, 1:] - a[1]) * (b[0] - a[0])) / span
-        centre = (a + b) / 2
-        t = ((span / 2) ** 2 - ((x - centre) ** 2).sum(1, keepdim=True)) / span
+        center = (a + b) / 2
+        t = ((span / 2) ** 2 - ((x - center) ** 2).sum(1, keepdim=True)) / span
         q = (torch.sqrt(t**2 + f**4) - t) / 2
         return torch.sqrt(f**2 + q**2) / self.length
 

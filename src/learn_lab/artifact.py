@@ -101,6 +101,7 @@ FAMILIES: Final[dict[str, tuple[str, str]]] = {
     'sparse_regression': ('learn_lab.equation:SparseRegression', 'learn_lab.equation:IdentifiedLaw'),
     'deep_ensemble': ('learn_lab.deep.surrogate:DeepEnsemble', 'learn_lab.deep.surrogate:FittedEnsemble'),
     'physics_informed_field': ('learn_lab.deep.physics:PhysicsInformedField', 'learn_lab.deep.physics:FittedField'),
+    'field_problem': ('learn_lab.deep.field_problem:FieldTrainer', 'learn_lab.deep.field_problem:SolvedField'),
     'monotone_law': ('learn_lab.deep.constitutive:MonotoneLaw', 'learn_lab.deep.constitutive:FittedLaw'),
     'play_hysteresis': ('learn_lab.deep.hysteresis:PlayHysteresis', 'learn_lab.deep.hysteresis:FittedHysteresis'),
     'field_model': ('learn_lab.deep.field:FieldModel', 'learn_lab.deep.field:FittedFieldModel'),

@@ -17,6 +17,7 @@ from learn_lab.deep.constitutive import MonotoneLaw
 from learn_lab.deep.diffusion import DiffusionField
 from learn_lab.deep.dynamics import NeuralODE
 from learn_lab.deep.field import FieldModel
+from learn_lab.deep.field_problem import FieldProblem, FieldTrainer, Points, Region, Trace
 from learn_lab.deep.fit import Schedule
 from learn_lab.deep.graph import GraphModel, Graphs
 from learn_lab.deep.hysteresis import PlayHysteresis
@@ -73,6 +74,13 @@ LINE = mesh_graph(COORDS, radius=2.0)
 SPD = [np.diag(np.full(5, 2.0 + s)) - np.eye(5, k=1) - np.eye(5, k=-1) for s in (0.0, 0.5)]
 
 
+#: A two-layer stack, -(k u')' = f with u = 0 at both ends: the field problem's planted instance.
+STACK = FieldProblem(
+    (Region.box('a', (0.0,), (0.4,), coefficient=1.0, source=1.0), Region.box('b', (0.4,), (1.0,), coefficient=3.0)),
+    (Trace('dirichlet', ((0.0,),), 0.0), Trace('dirichlet', ((1.0,),), 0.0)),
+)
+
+
 def _ensemble(f):
     p = f.predict(X[:5], variance=True, gradient=True)
     return [p.mean, p.variance, p.gradient]
@@ -96,6 +104,12 @@ CASES = {
         lambda m: m.fit(Poisson(points=16), identify=('k',), observations={'u': (POINTS, np.sin(np.pi * POINTS))}),
         lambda f: [f.evaluate(POINTS), np.array(list(f.parameters.values()))],
         lambda f: f.evaluate(np.array([[1.2]])),
+    ),
+    'field_problem': (
+        FieldTrainer(method='ritz', hidden=(8,), schedule=FEW, points=Points(rule='gauss', order=4), runtime=CPU64),
+        lambda m: m.fit(STACK),
+        lambda f: [*f.predict(POINTS, gradient=True)],
+        lambda f: f.predict(np.array([[1.2]])),
     ),
     'monotone_law': (
         MonotoneLaw(hidden=4, schedule=FEW, runtime=CPU64),

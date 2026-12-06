@@ -47,7 +47,8 @@ RETIRED: dict[str, tuple[str, str, str]] = {
     ),
     'learn_lab.representation': ('learn_lab.point_graph', '2026-11-17: named for what it builds', 'renamed'),
     'physics import gauss_legendre': ('numerics_lab.quadrature.gauss_legendre_box', _QUAD, 'renamed'),
-    'simplex_rule(': ('numerics_lab.quadrature.simplex_rule (numpy), then Runtime.tensor', _QUAD, 'renamed'),
+    # the bare (unqualified) call or definition is the retired one; quadrature.simplex_rule( is its replacement
+    ' simplex_rule(': ('numerics_lab.quadrature.simplex_rule (numpy), then Runtime.tensor', _QUAD, 'renamed'),
     # spelling-off
     'learn_lab.deep.standardise': ('learn_lab.deep.standardize', _US, 'renamed'),
     'response.neighbours': ('learn_lab.models.response.neighbors', _US, 'renamed'),

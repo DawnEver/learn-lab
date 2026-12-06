@@ -56,7 +56,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import torch
-from numerics_lab.quadrature import ear_clip, gauss_legendre_box, simplex_rule
+from numerics_lab import quadrature
+from numerics_lab.quadrature import ear_clip, gauss_legendre_box
 
 from learn_lab.deep.fit import Schedule
 from learn_lab.deep.physics import Energy, FittedField, PhysicsInformedField, Resample, Ritz, Term, derivative
@@ -474,7 +475,7 @@ class _Provider:
         if p.rule == 'gauss':
             if region.dim == 1:
                 return gauss_legendre_box(v[0], v[1], p.order, cells=p.cells)
-            return simplex_rule(v, p.order, cells=p.cells)
+            return quadrature.simplex_rule(v, p.order, cells=p.cells)
         n = p.count(region.name)
         if region.dim == 1:
             x = v[0, 0] + (v[1, 0] - v[0, 0]) * rng.random((n, 1))

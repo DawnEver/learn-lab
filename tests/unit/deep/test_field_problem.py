@@ -247,3 +247,78 @@ def test_a_query_inside_the_box_but_outside_every_region_is_refused():
     assert solved.predict(np.array([[0.9, 0.5]])).shape == (1,)  # control: inside the notch is answered
     with pytest.raises(Refused, match='no region'):
         solved.predict(np.array([[0.9, 0.1]]))
+
+
+# -- the time-harmonic (eddy-current) problem: -div(nu grad A) + j omega sigma A = J, A = Re + j Im ----------------------
+
+OMEGA = 2 * np.pi * 50.0
+SIGMA = 5.8e7  # copper, S/m
+DELTA = float(np.sqrt(2.0 / (OMEGA * SIGMA / NU0)))  # the skin depth, m (~9.3 mm)
+SLAB = 4.0 * DELTA
+A0 = (1.0 + 0.5j) * 1e-3  # the surface potential, Wb/m
+K = (1.0 + 1.0j) / DELTA
+
+
+def eddy_slab_truth(x: np.ndarray) -> np.ndarray:
+    """The 1-D eddy slab, ``A(0) = A(d) = A0``: ``A = A0 cosh(k (x - d/2)) / cosh(k d/2)``, ``k = (1 + j)/delta``."""
+    return A0 * np.cosh(K * (x[:, 0] - SLAB / 2)) / np.cosh(K * SLAB / 2)
+
+
+def eddy_slab() -> FieldProblem:
+    """Two copper halves (an interface on both parts), Dirichlet ``A0`` at ``x = 0``, the closed form's complex
+    Neumann flux ``nu dA/dx`` at ``x = d``.
+    """
+    flux = NU0 * A0 * K * np.sinh(K * SLAB / 2) / np.cosh(K * SLAB / 2)
+    return FieldProblem(
+        (
+            Region.box('left', (0.0,), (SLAB / 2,), coefficient=NU0, conductivity=SIGMA),
+            Region.box('right', (SLAB / 2,), (SLAB,), coefficient=NU0, conductivity=SIGMA),
+        ),
+        (Trace('dirichlet', ((0.0,),), A0), Trace('neumann', ((SLAB,),), flux)),
+        angular_frequency=OMEGA,
+    )
+
+
+def test_the_closed_form_zeroes_every_harmonic_residual():
+    """The provider's coupled real system vanishes at the closed form: each term is O(roundoff) in its own scale."""
+    trainer = FieldTrainer(method='collocation', ansatz='soft', points=COLLOCATION_POINTS, runtime=CPU)
+    provider = trainer.provider(eddy_slab())
+    assert provider.outputs == 4  # (Re, Im) per region column
+    k = torch.tensor(K, dtype=torch.complex128)
+
+    def field(x: torch.Tensor) -> torch.Tensor:
+        a = A0 * torch.cosh(k * (x[:, 0] - SLAB / 2)) / torch.cosh(k * SLAB / 2)
+        return torch.stack([a.real, a.real, a.imag, a.imag], dim=1)
+
+    points = {n: p.requires_grad_(True) for n, p in provider.collocation(CPU).items()}
+    for name, term in provider.residuals(field, points, {}).items():
+        assert float(term.loss().detach()) < 1e-12, name
+
+
+def test_a_harmonic_problem_refuses_ritz_and_an_undeclared_frequency():
+    with pytest.raises(Refused, match='saddle'):
+        FieldTrainer(method='ritz', runtime=CPU).provider(eddy_slab())
+    with pytest.raises(Refused, match='angular_frequency'):
+        FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, conductivity=1.0),))
+    with pytest.raises(Refused, match='angular_frequency'):
+        FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, source=1j),))
+
+
+def test_the_eddy_slab_meets_its_closed_form_by_collocation():
+    grid = np.linspace(0.0, SLAB, 801)[:, None]
+    start = time.perf_counter()
+    solved = fit(
+        eddy_slab(),
+        'collocation',
+        schedule=SCHEDULE_1D,
+        points=COLLOCATION_POINTS,
+        seed=0,
+        hidden=(24, 24),
+        runtime=CPU,
+    )
+    seconds = time.perf_counter() - start
+    predicted, truth = solved.predict(grid), eddy_slab_truth(grid)
+    assert np.iscomplexobj(predicted)
+    p95 = _p95(predicted, truth)
+    print(f'eddy slab collocation hard: p95 {p95:.3e} of peak in {seconds:.1f} s')  # noqa: T201 -- the measured record
+    assert p95 <= 0.05

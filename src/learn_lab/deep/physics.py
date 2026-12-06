@@ -109,7 +109,9 @@ Features = Callable[[torch.Tensor], torch.Tensor]  # (n, dim) coordinates -> (n,
 
 @dataclass(frozen=True, slots=True)
 class Term:
-    """``residual`` at the points of one condition, and the ``scale`` (same unit) that makes it dimensionless."""
+    """``residual`` at the points of one condition -- ``(n,)``, or ``(n, parts)`` for several real parts per point
+    (a complex residual) -- and the ``scale`` (same unit) that makes it dimensionless.
+    """
 
     residual: torch.Tensor
     scale: float
@@ -436,7 +438,9 @@ class PhysicsInformedField:
         for name in self.resample.conditions:
             if name not in terms:
                 refuse(f'resample names {name!r}, which no residual term carries: {sorted(terms)}')
-            worst = torch.topk((terms[name].residual / terms[name].scale).detach().abs(), self.resample.add).indices
+            size = (terms[name].residual / terms[name].scale).detach().abs()
+            size = size.reshape(len(size), -1).amax(1)  # a residual of several parts per point: its largest
+            worst = torch.topk(size, self.resample.add).indices
             points[name] = torch.cat([points[name].detach(), candidates[name].detach()[worst]]).requires_grad_(True)
 
     def _rebalance(self, terms: Mapping[str, torch.Tensor], theta: list[torch.Tensor], weights: dict) -> None:

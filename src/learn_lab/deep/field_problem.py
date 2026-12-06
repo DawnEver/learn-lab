@@ -45,6 +45,16 @@ strong coefficient jumps.
 A :class:`SolvedField` holds the network and the declaration, so it is an artifact (:mod:`learn_lab.artifact`)
 even under a hard ansatz: the ansatz is rebuilt from the problem, never stored as code.
 
+TIME-HARMONIC problems: a :class:`FieldProblem` with ``angular_frequency`` ``omega > 0`` declares
+``-div(k grad u) + j omega sigma u = f`` -- per region a ``conductivity`` ``sigma >= 0`` and a complex ``source``,
+complex trace values on both parts -- and the complex field is carried as two real outputs per column (the first
+``columns`` the real parts, the next ``columns`` the imaginary parts), fitted by collocation on the coupled real
+system ``-div(k grad u_re) - omega sigma u_im = f_re``, ``-div(k grad u_im) + omega sigma u_re = f_im``; each
+condition is one :class:`~learn_lab.deep.physics.Term` whose residual is ``(n, 2)`` (re, im). Ritz is REFUSED: the
+``j omega sigma`` term makes the complex energy a saddle, with no minimum to descend to. Scaling carries the
+``sigma omega`` term: a source's field candidate is ``|f| L^2 / (k_ref + sigma_r omega L^2)``, a region's residual
+scale ``max(min(k_r, k_ref) / L^2, sigma_r omega) U``. :meth:`SolvedField.predict` then returns complex values.
+
 The module is ``field_problem``, not ``field``: :mod:`learn_lab.deep.field` is the grid-to-grid U-Net, and the subject
 here is the declared problem both methods solve.
 """
@@ -85,22 +95,28 @@ def _vertices(points: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...
 @dataclass(frozen=True, slots=True)
 class Region:
     """One material region: ``vertices`` -- an interval ``((a,), (b,))`` in 1-D, a simple polygon in 2-D, meters --
-    its constant ``coefficient`` ``k > 0`` and ``source`` ``f``, each in the problem's own units.
+    its constant ``coefficient`` ``k > 0``, ``source`` ``f`` (complex in a time-harmonic problem) and
+    ``conductivity`` ``sigma >= 0`` (the ``j omega sigma u`` term; 0 in a stationary problem), each in the problem's
+    own units.
     """
 
     name: str
     vertices: tuple[tuple[float, ...], ...]
     coefficient: float
-    source: float = 0.0
+    source: complex = 0.0
+    conductivity: float = 0.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'vertices', _vertices(self.vertices))
         object.__setattr__(self, 'coefficient', float(self.coefficient))
-        object.__setattr__(self, 'source', float(self.source))
+        object.__setattr__(self, 'source', complex(self.source))
+        object.__setattr__(self, 'conductivity', float(self.conductivity))
         if not (np.isfinite(self.coefficient) and self.coefficient > 0):
             refuse(f'region {self.name!r}: a coefficient is finite and > 0, got {self.coefficient}')
         if not np.isfinite(self.source):
             refuse(f'region {self.name!r}: a source is finite, got {self.source}')
+        if not (np.isfinite(self.conductivity) and self.conductivity >= 0):
+            refuse(f'region {self.name!r}: a conductivity is finite and >= 0, got {self.conductivity}')
         dims = {len(p) for p in self.vertices}
         if len(dims) != 1 or dims.pop() not in (1, 2):
             refuse(f'region {self.name!r}: vertices are all 1-D or all 2-D points, got {self.vertices}')
@@ -110,12 +126,21 @@ class Region:
             refuse(f'region {self.name!r}: a 2-D region is a simple polygon of >= 3 vertices with an area')
 
     @classmethod
-    def box(cls, name: str, lower: Sequence[float], upper: Sequence[float], *, coefficient: float, source: float = 0.0):
+    def box(
+        cls,
+        name: str,
+        lower: Sequence[float],
+        upper: Sequence[float],
+        *,
+        coefficient: float,
+        source: complex = 0.0,
+        conductivity: float = 0.0,
+    ):
         """The axis-aligned box ``lower <= x <= upper`` (1-D or 2-D) as a region."""
         if len(lower) == 1:
-            return cls(name, ((lower[0],), (upper[0],)), coefficient, source)
+            return cls(name, ((lower[0],), (upper[0],)), coefficient, source, conductivity)
         (x0, y0), (x1, y1) = lower, upper
-        return cls(name, ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), coefficient, source)
+        return cls(name, ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), coefficient, source, conductivity)
 
     @property
     def dim(self) -> int:
@@ -138,16 +163,17 @@ class Region:
 @dataclass(frozen=True, slots=True)
 class Trace:
     """A boundary condition on one ``segment`` -- a point ``((x,),)`` in 1-D, ``((x0, y0), (x1, y1))`` in 2-D:
-    ``dirichlet`` (``u = value``) or ``neumann`` (``k du/dn = value``, ``n`` the outward normal).
+    ``dirichlet`` (``u = value``) or ``neumann`` (``k du/dn = value``, ``n`` the outward normal); the value is
+    complex in a time-harmonic problem (the condition holds on both parts).
     """
 
     kind: str
     segment: tuple[tuple[float, ...], ...]
-    value: float
+    value: complex
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'segment', _vertices(self.segment))
-        object.__setattr__(self, 'value', float(self.value))
+        object.__setattr__(self, 'value', complex(self.value))
         if self.kind not in KINDS:
             refuse(f'a trace is one of {KINDS}, got {self.kind!r}')
         dim = len(self.segment[0])
@@ -168,14 +194,20 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True, slots=True)
 class FieldProblem:
-    """``-div(k grad u) = f`` per region, the traces on the boundary, the interfaces derived from shared edges."""
+    """``-div(k grad u) + j omega sigma u = f`` per region (``omega = angular_frequency``, rad/s; 0 -- stationary,
+    real), the traces on the boundary, the interfaces derived from shared edges.
+    """
 
     regions: tuple[Region, ...]
     traces: tuple[Trace, ...] = ()
+    angular_frequency: float = 0.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'regions', tuple(self.regions))
         object.__setattr__(self, 'traces', tuple(self.traces))
+        object.__setattr__(self, 'angular_frequency', float(self.angular_frequency))
+        if not (np.isfinite(self.angular_frequency) and self.angular_frequency >= 0):
+            refuse(f'an angular_frequency is finite and >= 0 (rad/s), got {self.angular_frequency}')
         if not self.regions:
             refuse('a field problem declares at least one region')
         names = [r.name for r in self.regions]
@@ -190,6 +222,19 @@ class FieldProblem:
                 refuse(f'trace {i} is {len(trace.segment[0])}-D in a {self.dim}-D problem')
             if (self.locate(np.array(trace.segment)) < 0).any():
                 refuse(f'trace {i} ({trace.segment}) lies on no region; a trace sits on a region boundary')
+        if not self.harmonic:
+            complex_ = [r.name for r in self.regions if r.source.imag or r.conductivity]
+            complex_ += [f'trace {i}' for i, t in enumerate(self.traces) if t.value.imag]
+            if complex_:
+                refuse(
+                    f'{complex_} carry a conductivity or a complex value, which only a time-harmonic problem means: '
+                    'declare angular_frequency > 0'
+                )
+
+    @property
+    def harmonic(self) -> bool:
+        """Whether the problem is time-harmonic (a complex field, two real parts per column)."""
+        return self.angular_frequency > 0
 
     @property
     def dim(self) -> int:
@@ -314,8 +359,12 @@ class _Geometry:
         # the measure-weighted harmonic mean: the series coefficient of the regions, exact for a 1-D stack
         k_ref = sum(r.measure for r in problem.regions) / sum(r.measure / r.coefficient for r in problem.regions)
         self.k_ref = k_ref
+        omega = problem.angular_frequency
         candidates = [abs(t.value) for t in problem.traces if t.kind == 'dirichlet']
-        candidates += [abs(r.source) * self.length**2 / k_ref for r in problem.regions]
+        # sigma omega u balances a source alongside k u / L^2: the field a source drives is the smaller
+        candidates += [
+            abs(r.source) * self.length**2 / (k_ref + r.conductivity * omega * self.length**2) for r in problem.regions
+        ]
         candidates += [abs(t.value) * self.length / k_ref for t in problem.traces if t.kind == 'neumann']
         self.scale = max([c for c in candidates if c > 0], default=1.0)
 
@@ -350,6 +399,7 @@ class _Ansatz:
         self.geometry = _Geometry(problem)
         self.hard = ansatz == 'hard'
         self.columns = len(problem.regions) if columns == 'per_region' else 1
+        self.parts = 2 if problem.harmonic else 1  # (re, im) of a time-harmonic field
         self.dirichlet = [t for t in problem.traces if t.kind == 'dirichlet']
         # per column: the interfaces of its own region and that region's span -- psi_r vanishes on every interface
         # region r touches, so u_a = u_b = g + d N_0 on each, and is O(1) inside r (a product over ALL interfaces was
@@ -360,19 +410,26 @@ class _Ansatz:
             else []
         )
         if not self.hard:
-            self.latent = self.columns
+            self.latent = self.parts * self.columns
         else:
-            self.latent = 1 + self.columns if columns == 'per_region' else 1
+            self.latent = self.parts * (1 + self.columns if columns == 'per_region' else 1)
 
     def __call__(self, x: torch.Tensor, raw: torch.Tensor) -> torch.Tensor:
-        u_scale = self.geometry.scale
+        """``(n, parts * columns)``: the real parts' columns, then (time-harmonic) the imaginary parts'."""
         if not self.hard:
-            return u_scale * raw
+            return self.geometry.scale * raw
+        width = self.latent // self.parts
+        parts = (_real, _imag)[: self.parts]
+        return torch.cat([self._hard(x, raw[:, i * width : (i + 1) * width], p) for i, p in enumerate(parts)], dim=1)
+
+    def _hard(self, x: torch.Tensor, raw: torch.Tensor, part: Callable[[complex], float]) -> torch.Tensor:
+        """One real part's hard ansatz, its Dirichlet values that *part* of each trace's."""
+        u_scale = self.geometry.scale
         phis = [self.geometry.distance(t.segment, x) for t in self.dirichlet]
         d = torch.ones_like(x[:, :1])
         for phi in phis:
             d = d * phi
-        values = {t.value for t in self.dirichlet}
+        values = {part(t.value) for t in self.dirichlet}
         if len(values) <= 1:
             g = torch.full_like(d, values.pop() if values else 0.0)
         else:
@@ -382,7 +439,7 @@ class _Ansatz:
                 for j, phi in enumerate(phis):
                     if j != i:
                         rest = rest * phi
-                num, den = num + t.value * rest, den + rest
+                num, den = num + part(t.value) * rest, den + rest
             g = num / den
         shared = raw[:, :1]
         if self.latent == 1:
@@ -395,6 +452,14 @@ class _Ansatz:
             psi.append(column)
         psi = torch.cat(psi, dim=1)
         return g + d * u_scale * (shared + psi * raw[:, 1:])
+
+
+def _real(value: complex) -> float:
+    return value.real
+
+
+def _imag(value: complex) -> float:
+    return value.imag
 
 
 def _span(region: Region) -> float:
@@ -417,10 +482,16 @@ class _Provider:
     """The :class:`~learn_lab.deep.physics.ResidualProvider` of one :class:`FieldProblem` under a trainer's options."""
 
     def __init__(self, problem: FieldProblem, trainer: FieldTrainer) -> None:
-        if not any(t.kind == 'dirichlet' for t in problem.traces):
+        if problem.harmonic and trainer.method == 'ritz':
             refuse(
-                'a stationary field problem needs at least one dirichlet trace: without one u is fixed only up '
-                'to a constant'
+                'a time-harmonic problem has no Ritz energy to minimize: the j omega sigma term makes the complex '
+                "energy a saddle with no minimum; use method='collocation'"
+            )
+        damped = problem.harmonic and any(r.conductivity > 0 for r in problem.regions)
+        if not damped and not any(t.kind == 'dirichlet' for t in problem.traces):
+            refuse(
+                'a field problem without conductivity needs at least one dirichlet trace: without one u is fixed '
+                'only up to a constant'
             )
         jumps = [(a, b) for a, b, _ in problem.interfaces if _coefficient(problem, a) != _coefficient(problem, b)]
         if trainer.method == 'collocation' and trainer.columns == 'single' and jumps:
@@ -432,7 +503,8 @@ class _Provider:
         self.form = _Ansatz(problem, trainer.ansatz, trainer.columns)
         self.geometry = self.form.geometry
         self.latent = self.form.latent
-        self.outputs = self.form.columns
+        self.parts = self.form.parts
+        self.outputs = self.parts * self.form.columns
         self.domain = problem.domain
         self.parameters: dict[str, float] = {}
         self.observables = {'u': self.outputs}
@@ -442,16 +514,34 @@ class _Provider:
         return self.form(x, raw)
 
     def column(self, region: int) -> int:
-        return region if self.outputs > 1 else 0
+        return region if self.form.columns > 1 else 0
+
+    def _parts(self, u: torch.Tensor, column: int) -> torch.Tensor:
+        """The ``(n, parts)`` real (and imaginary) parts of *column* of the network output *u*."""
+        c = self.form.columns
+        return u[:, [column + i * c for i in range(self.parts)]]
+
+    def _values(self, value: complex, like: torch.Tensor) -> torch.Tensor:
+        """A declared value's ``(parts,)`` real (and imaginary) parts, as a tensor beside *like*."""
+        return torch.as_tensor([value.real, value.imag][: self.parts], dtype=like.dtype, device=like.device)
+
+    def _residual(self, value: torch.Tensor) -> torch.Tensor:
+        """A ``(n, parts)`` residual as a term carries it: ``(n,)`` real, ``(n, 2)`` time-harmonic."""
+        return value if self.parts > 1 else value[:, 0]
+
+    @staticmethod
+    def _gradient(u: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        """``(n, parts, dim)``: the gradient of each part of ``(n, parts)`` *u*."""
+        return torch.stack([derivative(u[:, i], x) for i in range(u.shape[1])], dim=1)
 
     def observe(self, name: str, field: Callable, points: torch.Tensor) -> torch.Tensor:
         return field(points)
 
     def owns(self, name: str, points: np.ndarray) -> np.ndarray:
         owner = self.problem.locate(points)
-        if self.outputs == 1:
-            return np.ones((len(points), 1), bool)
-        return owner[:, None] == np.arange(self.outputs)[None, :]
+        columns = self.form.columns
+        mask = np.ones((len(points), 1), bool) if columns == 1 else owner[:, None] == np.arange(columns)[None, :]
+        return np.tile(mask, (1, self.parts))
 
     # -- the points --------------------------------------------------------------------------------------------------
 
@@ -506,12 +596,13 @@ class _Provider:
     # -- the physics --------------------------------------------------------------------------------------------------
 
     def _owned(self, field: Callable, x: torch.Tensor) -> torch.Tensor:
-        """The field at *x* in the column of the region each point lies in, ``(n,)``."""
+        """The field at *x* in the column of the region each point lies in, ``(n, parts)``."""
         u = field(x)
-        if self.outputs == 1:
-            return u[:, 0]
-        owner = torch.as_tensor(self.problem.locate(numpy(x)), device=x.device)
-        return u.gather(1, owner[:, None])[:, 0]
+        c = self.form.columns
+        owner = torch.zeros(len(x), dtype=torch.long, device=x.device)
+        if c > 1:
+            owner = torch.as_tensor(self.problem.locate(numpy(x)), device=x.device)
+        return u.gather(1, torch.stack([owner + i * c for i in range(self.parts)], dim=1))
 
     def _essential(self, field: Callable, points: Mapping[str, torch.Tensor], scale_down: float) -> dict[str, Term]:
         """The soft Dirichlet and continuity mismatches, scaled by ``U / scale_down``; none under a hard ansatz."""
@@ -521,29 +612,34 @@ class _Provider:
         terms = {}
         for i, trace in enumerate(self.problem.traces):
             if trace.kind == 'dirichlet':
-                terms[f'dirichlet:{i}'] = Term(
-                    self._owned(field, points[f'dirichlet:{i}']) - trace.value, u / scale_down
-                )
-        if self.outputs > 1:
+                x = points[f'dirichlet:{i}']
+                mismatch = self._owned(field, x) - self._values(trace.value, x)
+                terms[f'dirichlet:{i}'] = Term(self._residual(mismatch), u / scale_down)
+        if self.form.columns > 1:
             for a, b, _ in self.problem.interfaces:
                 values = field(points[f'interface:{a}|{b}'])
-                jump = values[:, self.index[a]] - values[:, self.index[b]]
-                terms[f'continuity:{a}|{b}'] = Term(jump, u / scale_down)
+                jump = self._parts(values, self.index[a]) - self._parts(values, self.index[b])
+                terms[f'continuity:{a}|{b}'] = Term(self._residual(jump), u / scale_down)
         return terms
 
     def residuals(self, field: Callable, points: Mapping[str, torch.Tensor], parameters: Mapping) -> dict[str, Term]:
         g, problem = self.geometry, self.problem
+        omega = problem.angular_frequency
         terms: dict[str, Term] = {}
         for i, region in enumerate(problem.regions):
             x = points[f'pde:{region.name}']
-            u = field(x)[:, self.column(i)]
-            flux = region.coefficient * derivative(u, x)
-            div = sum(derivative(flux[:, j], x)[:, j] for j in range(problem.dim))
-            terms[f'pde:{region.name}'] = Term(
-                -div - region.source, min(region.coefficient, g.k_ref) * g.scale / g.length**2
+            u = self._parts(field(x), self.column(i))
+            flux = region.coefficient * self._gradient(u, x)
+            div = torch.stack(
+                [sum(derivative(flux[:, p, j], x)[:, j] for j in range(problem.dim)) for p in range(self.parts)], dim=1
             )
+            residual = -div - self._values(region.source, x)
+            if self.parts > 1:  # j omega sigma (u_re + j u_im) = omega sigma (-u_im + j u_re)
+                residual = residual + omega * region.conductivity * torch.stack([-u[:, 1], u[:, 0]], dim=1)
+            scale = max(min(region.coefficient, g.k_ref) / g.length**2, region.conductivity * omega) * g.scale
+            terms[f'pde:{region.name}'] = Term(self._residual(residual), scale)
         flux_scale = g.k_ref * g.scale / g.length
-        if self.outputs > 1:
+        if self.form.columns > 1:
             for a, b, segment in problem.interfaces:
                 x = points[f'interface:{a}|{b}']
                 n = torch.as_tensor(_normal(problem, np.array(segment), self.index[a]), dtype=x.dtype, device=x.device)
@@ -551,16 +647,16 @@ class _Provider:
                 jump = 0.0
                 for name, sign in ((a, 1.0), (b, -1.0)):
                     k = problem.regions[self.index[name]].coefficient
-                    jump = jump + sign * k * (derivative(values[:, self.index[name]], x) * n).sum(1)
-                terms[f'flux:{a}|{b}'] = Term(jump, flux_scale)
+                    jump = jump + sign * k * (self._gradient(self._parts(values, self.index[name]), x) * n).sum(2)
+                terms[f'flux:{a}|{b}'] = Term(self._residual(jump), flux_scale)
         for i, trace in enumerate(problem.traces):
             if trace.kind == 'neumann':
                 x = points[f'neumann:{i}']
                 owner = int(problem.locate(np.array(trace.segment).mean(axis=0, keepdims=True))[0])
                 n = torch.as_tensor(_normal(problem, np.array(trace.segment), owner), dtype=x.dtype, device=x.device)
                 k = problem.regions[owner].coefficient
-                normal = (derivative(field(x)[:, self.column(owner)], x) * n).sum(1)
-                terms[f'neumann:{i}'] = Term(k * normal - trace.value, flux_scale)
+                normal = (self._gradient(self._parts(field(x), self.column(owner)), x) * n).sum(2)
+                terms[f'neumann:{i}'] = Term(self._residual(k * normal - self._values(trace.value, x)), flux_scale)
         terms.update(self._essential(field, points, np.sqrt(self.trainer.penalty)))
         return terms
 
@@ -580,12 +676,12 @@ class _Provider:
         for i, region in enumerate(problem.regions):
             x = points[f'pde:{region.name}']
             u = field(x)[:, self.column(i)]
-            density = 0.5 * region.coefficient * (derivative(u, x) ** 2).sum(1) - region.source * u
+            density = 0.5 * region.coefficient * (derivative(u, x) ** 2).sum(1) - region.source.real * u
             parts[f'energy:{region.name}'] = integral(density, points[f'weight:{region.name}'], region.measure)
         for i, trace in enumerate(problem.traces):
             if trace.kind == 'neumann':
                 x, w = points[f'neumann:{i}'], points[f'weight:neumann:{i}']
-                density = -trace.value * self._owned(field, x)
+                density = -trace.value.real * self._owned(field, x)[:, 0]
                 parts[f'neumann:{i}'] = Energy(density, scale, weights=w.detach())  # its rule's own length weights
         parts.update(self._essential(field, points, 1.0))  # the Ritz penalty weighs them
         return parts
@@ -669,8 +765,8 @@ class SolvedField:
         return FittedField(self.net, self.runtime, self.problem.domain, {}, self.history, {}, [], ansatz=form)
 
     def predict(self, points: np.ndarray, *, gradient: bool = False) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
-        """The field at ``(n, dim)`` points, ``(n,)``, from the column of the region each lies in; with *gradient*
-        also ``du/dx`` ``(n, dim)``.
+        """The field at ``(n, dim)`` points, ``(n,)`` (complex for a time-harmonic problem), from the column of the
+        region each lies in; with *gradient* also ``du/dx`` ``(n, dim)``.
         """
         x = self.problem.domain.require(points, 'a field query')
         owner = self.problem.locate(x)
@@ -680,12 +776,17 @@ class SolvedField:
         rt, inner = self.runtime, self._field()
         xt = rt.tensor(x, grad=gradient)
         index = torch.as_tensor(column, device=xt.device)[:, None]
+        columns = len(self.problem.regions) if self.columns == 'per_region' else 1
+        parts = 2 if self.problem.harmonic else 1
+        with torch.set_grad_enabled(gradient):
+            u = inner.field_at(xt)
+            values = [u.gather(1, index + p * columns)[:, 0] for p in range(parts)]
+            grads = [numpy(torch.autograd.grad(v.sum(), xt, retain_graph=True)[0]) for v in values] if gradient else []
+        values = [numpy(v) for v in values]
+        value = values[0] if parts == 1 else values[0] + 1j * values[1]
         if not gradient:
-            with torch.no_grad():
-                return numpy(inner.field_at(xt).gather(1, index)[:, 0])
-        values = inner.field_at(xt).gather(1, index)[:, 0]
-        (grads,) = torch.autograd.grad(values.sum(), xt)
-        return numpy(values), numpy(grads)
+            return value
+        return value, (grads[0] if parts == 1 else grads[0] + 1j * grads[1])
 
 
 def fit(

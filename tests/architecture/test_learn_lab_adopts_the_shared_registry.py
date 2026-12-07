@@ -64,6 +64,20 @@ _MECHANISMS: Final = {
     # The PR-flow rows are the forge's own admission and carry
     # steps (dev_lab.dev.pradmit, dev_lab.dev.forgecarry) over the same declared integrator table.
     'NO-STACKED-PRS': (TestPath('pyproject.toml'),),
+    # Adopted 2026-12-07 (toolchain D154, user ruling), as optimi-lab and ai-lab did: STACKED-ON-DECLARED is
+    # `forge pr create`'s admission (dev_lab.dev.pradmit) over the same declared integrator table, as for
+    # NO-STACKED-PRS; PUSH-WAITS-FOR-ITS-LAND is the base pre-push `land-wait` row this pyproject's hooks table
+    # installs.
+    'STACKED-ON-DECLARED': (TestPath('pyproject.toml'),),
+    'PUSH-WAITS-FOR-ITS-LAND': (TestPath('pyproject.toml'), _HOOKS),
+    # HOOKS-LIVE-OR-LOUD is the rendered deny engine and launcher saying so themselves behind the tracked
+    # `.claude/settings.json`; the agent-guard test pins that wiring live.
+    'HOOKS-LIVE-OR-LOUD': (
+        TestPath('.claude/hooks/deny-commands.cjs'),
+        TestPath('.claude/hooks/py.cjs'),
+        TestPath('.claude/settings.json'),
+        TestPath('tests/architecture/test_the_agent_guard_is_live.py'),
+    ),
     'DOCS-ONLY-CARRIES': (TestPath('pyproject.toml'),),
     # Three more PR-flow rows of the forge's own admission over
     # the same declared integrator table (a PR opens as a draft, forge writes go through its doors, no push
@@ -169,17 +183,17 @@ _ABSENT: Final = frozenset({
     # The forge owns these opt-in policies; learn-lab has no [tool.dev_lab.ready] declaration.
     'BREAK-GLASS-NEEDS-EVIDENCE', 'D323-REVIEWER', 'EVIDENCE-AT-HEAD', 'ONE-PR-PER-TASK',
     # 2026-12-07 toolchain relock: the task ledger and backlog (TASK.md, `task next`/`rulings`/`backlog`, the
-    # taskbacklog Stop row), the hookslive banner, stacked-PR declaration and the land-wait pre-push row are
-    # seat- and forge-side; no tracked mechanism of this tree carries them yet.
-    'ASSIGN-BY-MODULE', 'CHECK-RULINGS-BEFORE-ASKING', 'HOOKS-LIVE-OR-LOUD', 'NEVER-STOP', 'PROPOSED-BEFORE-COMMIT',
-    'PUSH-WAITS-FOR-ITS-LAND', 'STACKED-ON-DECLARED', 'WORK-FROM-THE-QUEUE',
+    # taskbacklog Stop row) are seat-side; no tracked mechanism of this tree carries them yet.
+    'ASSIGN-BY-MODULE', 'CHECK-RULINGS-BEFORE-ASKING', 'NEVER-STOP', 'PROPOSED-BEFORE-COMMIT', 'WORK-FROM-THE-QUEUE',
 })  # fmt: skip
 
 #: The size of the absent set at founding (2026-11-07); lowering it is the only legal edit.
 #: 46 -> 57 on 2026-11-26 (user ruling): eleven rules the relock brought are declared absent with their reasons;
 #: the hard ones are lowered in the full learn-lab review.
 #: 57 -> 63 on 2026-12-04: the placement-kit relock added the six host and forge rules above (#80).
-_ABSENT_CEILING: Final = 63
+#: 63 -> 68 on 2026-12-07 (toolchain D154, user ruling): the toolchain relock brought eight rules; three are
+#: adopted above (HOOKS-LIVE-OR-LOUD, PUSH-WAITS-FOR-ITS-LAND, STACKED-ON-DECLARED) and five stay absent.
+_ABSENT_CEILING: Final = 68
 
 
 def test_every_rule_is_enforced_or_declared_absent() -> None:

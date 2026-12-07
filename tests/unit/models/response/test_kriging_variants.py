@@ -207,3 +207,16 @@ def test_co_kriging_variance_adds_up_through_the_levels() -> None:
 def test_co_kriging_refuses_a_level_without_data() -> None:
     with pytest.raises(Refused, match='level'):
         CoKriging().fit(np.zeros((3, 1)), np.zeros((3, 1)), np.array([0, 0, 2]), domain=_cube_of(np.zeros((3, 1))))
+
+
+def test_co_kriging_refuses_a_rank_deficient_trend_naming_it() -> None:
+    # A constant level 0 predicts a constant below level 1: its scale and the offset are one column twice.
+    x_low = np.linspace(0, 1, 6)[:, None]
+    x_high = np.array([[0.1], [0.5], [0.9]])
+    with pytest.raises(Refused, match='rank-deficient'):
+        CoKriging().fit(
+            np.vstack([x_low, x_high]),
+            np.vstack([np.full((6, 1), 3.0), x_high**2]),
+            np.array([0] * 6 + [1] * 3),
+            domain=_cube_of(x_low),
+        )

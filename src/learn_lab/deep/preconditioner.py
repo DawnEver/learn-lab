@@ -30,7 +30,7 @@ from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize
 from learn_lab.deep.graph import MessagePassing, owners, subgraph
-from learn_lab.deep.networks import MLP
+from learn_lab.deep.networks import MLP, rebuildable
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import ChannelEnvelope
@@ -80,6 +80,7 @@ def _system(matrix: object, what: str) -> _System:
     return _System(n, scale, np.stack([cols, rows]), values, nodes)
 
 
+@rebuildable('PreconditionerNet')
 class _PreconditionerNet(nn.Module):
     def __init__(self, *, hidden: int, rounds: int) -> None:
         super().__init__()

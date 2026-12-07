@@ -63,7 +63,7 @@ import torch
 from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
-from learn_lab.deep.networks import MonotoneScalar
+from learn_lab.deep.networks import MonotoneScalar, rebuildable
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import BoxEnvelope
@@ -119,6 +119,7 @@ def dissipation(step: Step, state: np.ndarray, cycle: np.ndarray, *, input_is: C
     return float(np.sum(0.5 * (y[1:] + y[:-1]) * np.diff(x)))
 
 
+@rebuildable('PlayBank')
 class PlayBank(nn.Module):
     """The operator on scaled input/output: ``F(a x + w . p(x))`` (effort), ``a u + w . (u - p(u))`` with
     ``u = G(x)`` (displacement), or -- *inverted* -- the displacement-driven exact inverse of an effort bank.

@@ -21,6 +21,7 @@ from torch import nn
 from torch.utils.checkpoint import checkpoint as recomputed
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
+from learn_lab.deep.networks import rebuildable
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
@@ -33,6 +34,7 @@ def _block(a: int, b: int) -> nn.Sequential:
     return nn.Sequential(nn.Conv2d(a, b, 3, padding=1), nn.GELU(), nn.Conv2d(b, b, 3, padding=1), nn.GELU())
 
 
+@rebuildable('UNet')
 class UNet(nn.Module):
     """``levels`` halvings with doubled widths, skip connections by concatenation, a 1x1 output head."""
 

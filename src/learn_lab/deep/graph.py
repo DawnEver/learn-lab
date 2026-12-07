@@ -21,7 +21,7 @@ import torch
 from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize
-from learn_lab.deep.networks import MLP
+from learn_lab.deep.networks import MLP, rebuildable
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
@@ -82,6 +82,7 @@ class Graphs:
         return self
 
 
+@rebuildable('MessagePassing')
 class MessagePassing(nn.Module):
     def __init__(self, node_in: int, edge_in: int, out: int, *, hidden: int, rounds: int) -> None:
         super().__init__()

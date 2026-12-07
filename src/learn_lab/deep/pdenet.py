@@ -26,6 +26,7 @@ from numerics_lab.linear.dense import least_squares
 from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
+from learn_lab.deep.networks import rebuildable
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.equation import pde_library
 from learn_lab.errors import refuse, require_finite
@@ -48,6 +49,7 @@ def _moments_to_weights(kernel: int) -> np.ndarray:
     return least_squares(moments, np.eye(kernel))
 
 
+@rebuildable('StencilResponse')
 class StencilResponse(nn.Module):
     """The moment-parametrised stencils and the library response: ``u (n, N) -> u_t (n, N)``, periodic."""
 

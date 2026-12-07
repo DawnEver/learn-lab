@@ -1,7 +1,7 @@
 """The torch half of :mod:`learn_lab.artifact`: a family's modules, their weights, their schema.
 
 A module is persisted as the ``arguments`` it records (see :mod:`learn_lab.deep.networks`) and its state dict;
-it is rebuilt ONLY from :data:`MODULES` -- a name the table does not hold is refused -- under a forked RNG
+it is rebuilt ONLY from :data:`~learn_lab.deep.networks.MODULES` (each owner registers its own) -- a name the table does not hold is refused -- under a forked RNG
 (so loading never moves the caller's torch seed), then placed on the runtime's device and dtype before its
 weights are copied in. Weights are written as one flat ``{name: tensor}`` dict on the CPU (a file is
 device-free) and read with ``torch.load(weights_only=True)``: tensors and plain containers, never an
@@ -17,33 +17,13 @@ from typing import Final
 import torch
 from torch import nn
 
-from learn_lab.deep.field import UNet
-from learn_lab.deep.graph import MessagePassing
-from learn_lab.deep.hysteresis import PlayBank
-from learn_lab.deep.networks import MLP, MonotoneScalar
-from learn_lab.deep.operator import _DeepONetNet, _FNONet, _GraphOperatorNet, _TransformerNet, _TransolverNet
-from learn_lab.deep.pdenet import StencilResponse
-from learn_lab.deep.preconditioner import _PreconditionerNet
+# Each owner registers its rebuildable modules into MODULES when it is imported; these imports fill the table.
+from learn_lab.deep import field, graph, hysteresis, operator, pdenet, preconditioner  # noqa: F401
+from learn_lab.deep.networks import MODULES
 from learn_lab.deep.runtime import Runtime
 from learn_lab.errors import refuse
 
-__all__ = ['MODULES', 'decode_module', 'encode_module', 'read_weights', 'schema', 'write_weights']
-
-#: The modules an artifact may rebuild, by name.
-MODULES: Final[dict[str, type[nn.Module]]] = {
-    'MLP': MLP,
-    'MonotoneScalar': MonotoneScalar,
-    'UNet': UNet,
-    'DeepONetNet': _DeepONetNet,
-    'FNONet': _FNONet,
-    'TransformerNet': _TransformerNet,
-    'TransolverNet': _TransolverNet,
-    'MessagePassing': MessagePassing,
-    'PlayBank': PlayBank,
-    'StencilResponse': StencilResponse,
-    'GraphOperatorNet': _GraphOperatorNet,
-    'PreconditionerNet': _PreconditionerNet,
-}
+__all__ = ['decode_module', 'encode_module', 'read_weights', 'schema', 'write_weights']
 
 
 def encode_module(

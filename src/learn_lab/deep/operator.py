@@ -36,7 +36,7 @@ from torch import nn
 from torch.utils.checkpoint import checkpoint as recomputed
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
-from learn_lab.deep.networks import MLP
+from learn_lab.deep.networks import MLP, rebuildable
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
@@ -65,6 +65,7 @@ def _scalar(s: Standardiser, a: np.ndarray, *, back: bool = False) -> np.ndarray
     return (s.back(flat) if back else s.forward(flat)).reshape(a.shape)
 
 
+@rebuildable('DeepONetNet')
 class _DeepONetNet(nn.Module):
     def __init__(self, sensors: int, dim: int, hidden: Sequence[int], basis: int, lower, upper) -> None:
         super().__init__()
@@ -199,6 +200,7 @@ def _pointwise(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return layer(x.movedim(1, last)).movedim(last, 1)
 
 
+@rebuildable('FNONet')
 class _FNONet(nn.Module):
     def __init__(self, c_in: int, c_out: int, *, modes: Sequence[int], width: int, layers: int) -> None:
         super().__init__()
@@ -370,6 +372,7 @@ class _Block(nn.Module):
         return h + self.mlp(self.norm_mlp(h))
 
 
+@rebuildable('TransformerNet')
 class _TransformerNet(nn.Module):
     def __init__(
         self, c_in: int, c_out: int, *, width: int, heads: int, layers: int, kernel: str, causal: bool, lower, upper
@@ -572,6 +575,7 @@ class _TransolverBlock(nn.Module):
         return h + self.mlp(self.norm_mlp(h))
 
 
+@rebuildable('TransolverNet')
 class _TransolverNet(nn.Module):
     def __init__(
         self,
@@ -834,6 +838,7 @@ class FittedTransolver:
         return self.outputs.back(numpy(out))
 
 
+@rebuildable('GraphOperatorNet')
 class _GraphOperatorNet(nn.Module):
     def __init__(
         self, c_in: int, c_out: int, *, dimension: int, width: int, layers: int, kernel_width: int, lower, upper

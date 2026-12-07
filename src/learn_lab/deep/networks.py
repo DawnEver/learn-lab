@@ -1,13 +1,14 @@
 """Network bodies shared by the families: a plain MLP and a monotone scalar map.
 
 Every module a family persists records the ``arguments`` it was built with, so an artifact rebuilds the same
-architecture before loading its weights (:mod:`learn_lab.deep.artifact`).
+architecture before loading its weights (:mod:`learn_lab.deep.artifact`). Each owner registers such a module
+into :data:`MODULES` with :func:`rebuildable`, private classes included, so the artifact imports no private name.
 """
 
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final
 
 import torch
@@ -15,7 +16,23 @@ from torch import nn
 
 from learn_lab.errors import refuse
 
-__all__ = ['ACTIVATIONS', 'MLP', 'InputScale', 'MonotoneScalar']
+__all__ = ['ACTIVATIONS', 'MLP', 'MODULES', 'InputScale', 'MonotoneScalar', 'rebuildable']
+
+#: The modules an artifact may rebuild, by name; each owner fills its rows with :func:`rebuildable`.
+MODULES: Final[dict[str, type[nn.Module]]] = {}
+
+
+def rebuildable(name: str) -> Callable[[type[nn.Module]], type[nn.Module]]:
+    """Register the decorated module class in :data:`MODULES` under *name*; a name registered twice is refused."""
+
+    def register(cls: type[nn.Module]) -> type[nn.Module]:
+        if name in MODULES:
+            refuse(f'{name!r} is already the rebuildable {MODULES[name].__qualname__}')
+        MODULES[name] = cls
+        return cls
+
+    return register
+
 
 #: The activations a persisted MLP may name.
 ACTIVATIONS: Final = {'tanh': nn.Tanh, 'silu': nn.SiLU, 'gelu': nn.GELU}
@@ -32,6 +49,7 @@ class InputScale(nn.Module):
         return x * self.scale
 
 
+@rebuildable('MLP')
 class MLP(nn.Sequential):
     """``widths[0] -> ... -> widths[-1]``, *activation* between layers, linear output. Smooth by default (PINN).
 
@@ -53,6 +71,7 @@ class MLP(nn.Sequential):
         self.arguments = {'widths': widths, 'activation': activation, 'input_scale': bool(input_scale)}
 
 
+@rebuildable('MonotoneScalar')
 class MonotoneScalar(nn.Module):
     """``f: R -> R`` strictly increasing BY CONSTRUCTION, able to bend both ways.
 

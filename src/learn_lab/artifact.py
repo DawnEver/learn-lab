@@ -260,7 +260,7 @@ SCHEMA_FIELDS: Final[dict[str, Table | str]] = {
             'gradient_enhanced_kriging',
             'multi_output_kriging',
             'co_kriging',
-            'nearest_neighbours',
+            'nearest_neighbors',
             'regression_tree',
             'forest',
             'multilayer_perceptron',
@@ -272,7 +272,7 @@ SCHEMA_FIELDS: Final[dict[str, Table | str]] = {
     'ensemble': _MEMBERS,
     'bagging': _MEMBERS,
     **dict.fromkeys(
-        ['nearest_neighbours_classifier', 'classification_tree', 'logistic_regression'],
+        ['nearest_neighbors_classifier', 'classification_tree', 'logistic_regression'],
         _keys(inputs=_VECTOR_INPUTS, outputs=_keys('kind', 'classes')),
     ),
     'sparse_regression': _keys(inputs=_keys('kind', 'variables'), outputs=_keys('kind', 'targets')),
@@ -491,7 +491,7 @@ def _schema_table(family: object, state: object, where: str = 'schema') -> Table
     try:
         first = state['fields']['members']['tuple'][0]
         member = next(name for name, (_, fitted) in FAMILIES.items() if fitted == first['dataclass'])
-    except (KeyError, IndexError, TypeError, StopIteration):
+    except KeyError, IndexError, TypeError, StopIteration:
         refuse(f'{where} of a {family} is its first member family, which its state does not name')
     return _schema_table(member, first, where)
 
@@ -500,7 +500,7 @@ def _fixed_shape(schema: object) -> tuple[int, int] | None:
     """(outputs, inputs) of a vector schema: the shape of every ``PowerLaw.fixed`` table in its record."""
     try:
         shape = (schema['outputs']['width'], schema['inputs']['width'])
-    except (KeyError, TypeError):
+    except KeyError, TypeError:
         return None
     return shape if all(isinstance(n, int) and not isinstance(n, bool) for n in shape) else None
 
@@ -652,7 +652,7 @@ def _store_fixed(node: object, where: str, shape: tuple[int, int] | None) -> lis
     """``PowerLaw.fixed`` -- ``{'tuple': [{'tuple': row}, ...]}``, ``None`` = free -- as its FIXED cells only."""
     try:
         rows = [row['tuple'] for row in node['tuple']]
-    except (KeyError, TypeError):
+    except KeyError, TypeError:
         refuse(f'{where} is a table of exponent rows, got {node!r}')
     table = (len(rows), len(rows[0]) if rows else 0)
     if shape is None or table != shape or any(len(row) != shape[1] for row in rows):

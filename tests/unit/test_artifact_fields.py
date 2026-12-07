@@ -11,9 +11,13 @@ import importlib
 import inspect
 import pkgutil
 
+import pytest
+
 import learn_lab
 from learn_lab.artifact_fields import DATACLASS_FIELDS, MODULE_ARGUMENTS
 from learn_lab.deep.artifact import MODULES  # torch: this pin reflects; the manifest reader never does
+
+pytestmark = pytest.mark.torch
 
 
 def _reflected() -> dict[str, tuple[str, ...]]:
@@ -46,6 +50,7 @@ def test_the_comparison_sees_one_dropped_field() -> None:
     assert _drift(reflected, reflected) == {}
 
 
+@pytest.mark.openvino  # the reflection imports every module, learn_lab.deep.export among them
 def test_every_learn_lab_dataclass_declares_its_fields_as_data() -> None:
     reflected = _reflected()
     assert len(reflected) >= 100, f'the scan reached only {len(reflected)} dataclasses'

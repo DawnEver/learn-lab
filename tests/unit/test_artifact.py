@@ -346,7 +346,7 @@ def test_a_fixed_table_off_the_declared_widths_is_refused_on_save(tmp_path) -> N
 
 @pytest.mark.parametrize(
     ('where', 'key'),
-    [((), 'sead'), (('schema', 'inputs'), 'widht'), (('declaration', 'fields'), 'degre')],
+    [((), 'sead'), (('schema', 'inputs'), 'widht'), (('declaration', 'fields'), 'degre')],  # spelling-ignore-line
     ids=['record', 'schema', 'dataclass'],
 )
 def test_an_undeclared_key_is_refused_by_name(saved, where, key) -> None:

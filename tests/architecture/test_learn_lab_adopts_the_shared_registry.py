@@ -118,6 +118,8 @@ _MECHANISMS: Final = {
             # past its door and a backup copy under output/ or scratch/.
             'LEDGER-WRITES-THROUGH-ITS-DOOR',
             'NO-BACKUP-COPIES',
+            # Adopted 2026-12-07 with the toolchain relock: a rendered deny row refuses a record written to scratch/.
+            'RECORDS-NEVER-LAND-IN-SCRATCH',
         ),
         (TestPath('tests/architecture/test_the_agent_guard_is_live.py'),),
     ),
@@ -166,6 +168,11 @@ _ABSENT: Final = frozenset({
     'ONE-LOGIN-POLLER', 'SHARE-FOLDER-HOLDS-DATA',
     # The forge owns these opt-in policies; learn-lab has no [tool.dev_lab.ready] declaration.
     'BREAK-GLASS-NEEDS-EVIDENCE', 'D323-REVIEWER', 'EVIDENCE-AT-HEAD', 'ONE-PR-PER-TASK',
+    # 2026-12-07 toolchain relock: the task ledger and backlog (TASK.md, `task next`/`rulings`/`backlog`, the
+    # taskbacklog Stop row), the hookslive banner, stacked-PR declaration and the land-wait pre-push row are
+    # seat- and forge-side; no tracked mechanism of this tree carries them yet.
+    'ASSIGN-BY-MODULE', 'CHECK-RULINGS-BEFORE-ASKING', 'HOOKS-LIVE-OR-LOUD', 'NEVER-STOP', 'PROPOSED-BEFORE-COMMIT',
+    'PUSH-WAITS-FOR-ITS-LAND', 'STACKED-ON-DECLARED', 'WORK-FROM-THE-QUEUE',
 })  # fmt: skip
 
 #: The size of the absent set at founding (2026-11-07); lowering it is the only legal edit.

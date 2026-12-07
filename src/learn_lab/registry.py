@@ -122,7 +122,9 @@ def family(name: object) -> Family:
         return CLASSIFIERS[name]
     try:
         deep = importlib.import_module(_DEEP).DEEP
-    except ModuleNotFoundError:
+    except ModuleNotFoundError as exc:
+        if exc.name != 'torch' and not (exc.name or '').startswith('torch.'):
+            raise
         deep = {}
     if name not in deep:
         extra = '' if deep else ' (the deep families need the torch extra: install learn-lab[torch])'

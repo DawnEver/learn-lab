@@ -28,8 +28,8 @@ from typing import Final
 import numpy as np
 from scipy.special import ndtri
 
-from learn_lab.errors import refuse
-from learn_lab.protocol import Fitted, Prediction, Surrogate, training_data
+from learn_lab.errors import refuse, require_finite
+from learn_lab.protocol import Fitted, Prediction, Surrogate, _observation_pair, training_data
 from learn_lab.validity import BoxEnvelope
 
 __all__ = [
@@ -54,11 +54,18 @@ Split = tuple[np.ndarray, np.ndarray]
 
 
 def _r2(measured: np.ndarray, predicted: np.ndarray) -> float:
-    residual = np.sum((measured - predicted) ** 2, axis=0)
-    spread = np.sum((measured - measured.mean(axis=0)) ** 2, axis=0)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        per = np.where(spread > 0, 1 - residual / spread, np.where(residual > 0, 0.0, 1.0))
-    return float(np.mean(per))
+    varying = np.any(measured != measured[:1], axis=0)
+    per = np.all(measured == predicted, axis=0).astype(float)
+    if varying.any():
+        m, p = measured[:, varying], predicted[:, varying]
+        # A shared power of two per output cancels from the ratio without rounding the input significands.
+        _, exponents = np.frexp(np.maximum(np.abs(m).max(axis=0), np.abs(p).max(axis=0)))
+        with np.errstate(under='ignore', divide='raise'):
+            m, p = np.ldexp(m, -exponents), np.ldexp(p, -exponents)
+            residual = np.sum((m - p) ** 2, axis=0)
+            spread = np.sum((m - m.mean(axis=0)) ** 2, axis=0)
+            per[varying] = 1 - residual / spread
+    return float(np.sum(per / per.size))
 
 
 _SCORERS: Final[dict[str, Callable[[np.ndarray, np.ndarray], float]]] = {
@@ -85,10 +92,16 @@ def score(metric: str, measured: object, predicted: object) -> float:
     """*metric* of *predicted* against *measured* (in that order), averaged over the output columns."""
     if metric not in _SCORERS:
         refuse(f'a score is one of {list(SCORES)}, got {metric!r}')
-    m, p = _matrix(measured), _matrix(predicted)
-    if m.shape != p.shape:
-        refuse(f'measured {m.shape} and predicted {p.shape} values must have one shape')
-    return _SCORERS[metric](m, p)
+    m, p = _observation_pair(measured, predicted)
+    door = f'{metric} is outside the supported numeric range; rescale measured and predicted values together'
+    try:
+        with np.errstate(over='raise', invalid='raise'):
+            value = _SCORERS[metric](m, p)
+    except FloatingPointError:
+        refuse(door)
+    if not np.isfinite(value):
+        refuse(door)
+    return value
 
 
 def folds(n: int, k: int, *, seed: int | None = None) -> tuple[np.ndarray, ...]:
@@ -210,15 +223,22 @@ def calibration(measured: object, prediction: Prediction) -> Calibration:
     """How well *prediction*'s ``N(mean, variance)`` describes *measured* (see the module docstring)."""
     if prediction.variance is None:
         refuse('calibration reads a predicted variance; this prediction carries none')
-    m = _matrix(measured)
-    if m.shape != prediction.mean.shape:
-        refuse(f'measured {m.shape} and predicted {prediction.mean.shape} values must have one shape')
-    if np.any(prediction.variance <= 0):
+    m, mean = _observation_pair(measured, prediction.mean)
+    variance = require_finite(prediction.variance, 'predicted variance')
+    if np.any(variance <= 0):
         refuse('calibration needs a variance > 0 at every point')
-    z = (m - prediction.mean) / np.sqrt(prediction.variance)
+    try:
+        with np.errstate(over='raise', invalid='raise'):
+            z = (m - mean) / np.sqrt(variance)
+            squared = z**2
+            standardized_variance = float(np.mean(squared))
+            # Sum the logarithms: 2*pi*variance can overflow before the logarithm.
+            density = 0.5 * (np.log(2 * np.pi) + np.log(variance)) + 0.5 * squared
+            negative_log_density = float(np.mean(density))
+    except FloatingPointError:
+        refuse('calibration is outside the supported numeric range; check the residual and variance scale')
     coverage = {level: float(np.mean(np.abs(z) <= ndtri(0.5 + level / 2))) for level in COVERAGE_LEVELS}
-    density = 0.5 * np.log(2 * np.pi * prediction.variance) + 0.5 * z**2
-    return Calibration(coverage, float(np.mean(z**2)), float(np.mean(density)))
+    return Calibration(coverage, standardized_variance, negative_log_density)
 
 
 @dataclass(frozen=True, slots=True)

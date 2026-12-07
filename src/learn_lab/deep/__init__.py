@@ -28,4 +28,4 @@ try:
     import torch  # noqa: F401
 except ModuleNotFoundError as exc:  # pragma: no cover - the extra is the one remedy
     msg = 'learn_lab.deep needs the torch extra: install learn-lab[torch]'
-    raise ModuleNotFoundError(msg) from exc
+    raise ModuleNotFoundError(msg, name='torch') from exc

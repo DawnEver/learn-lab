@@ -99,7 +99,7 @@ class CoKriging:
         if np.linalg.matrix_rank(trend) < trend.shape[1]:
             refuse(
                 'the co-Kriging trend [level below, 1] is rank-deficient: the level below predicts a constant '
-                'at this level's points, so its scale and the offset are not separately identified'
+                "at this level's points, so its scale and the offset are not separately identified"
             )
 
         u = envelope.unit(x)

@@ -4,6 +4,8 @@ Every family keeps the numpy boundary: arrays in, arrays out. Tensors never cros
 
 - :mod:`~learn_lab.deep.surrogate` -- offline response surrogate (deep ensemble: mean, variance, gradient);
 - :mod:`~learn_lab.deep.physics` -- the residual-provider seam; PINN and inverse problems are one fit;
+- :mod:`~learn_lab.deep.field_problem` -- a declared stationary scalar field problem (regions, coefficients,
+  sources, traces) fitted through that seam by collocation or deep Ritz, soft or hard ansatz;
 - :mod:`~learn_lab.deep.constitutive` -- a monotone learned law with its derivative, the hybrid seam's callable;
 - :mod:`~learn_lab.deep.field` -- grid -> grid (U-Net), enveloped by channel values and grid shape;
 - :mod:`~learn_lab.deep.diffusion` -- conditional field generation (DDPM over a U-Net): samples, their mean and

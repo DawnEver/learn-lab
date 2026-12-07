@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
@@ -168,17 +169,27 @@ def cross_validate(
     k: int = 5,
     seed: int | None = None,
     domain: BoxEnvelope | None = None,
+    rows: float = 1.0,
 ) -> Prediction:
     """Each point's prediction by *surrogate* fitted on the other folds (with the variance when it gives one).
 
     Every fold is fitted in ONE envelope -- *domain*, else the box all rows span -- so a held-out row is
     never out of its fold's domain merely because it was the extreme one.
+
+    *rows* in ``(0, 1]`` fits each fold on that fraction of its training rows (at least one), the held-out
+    rows unchanged so scores at different fractions compare: the first ``ceil(rows n)`` of one permutation
+    per fold drawn by *seed*, so a smaller fraction's rows are a subset of a larger one's.
     """
+    if isinstance(rows, bool) or not (isinstance(rows, (int, float)) and 0 < rows <= 1):
+        refuse(f'a training-row fraction is in (0, 1], got {rows!r}')
     x, y, envelope = training_data(x, y, domain)
     want = 'variance' in surrogate.gives
     mean = np.empty_like(y)
     var = np.empty_like(y) if want else None
-    for train, test in kfold(len(x), k, seed=seed):
+    for fold, (train, test) in enumerate(kfold(len(x), k, seed=seed)):
+        if rows < 1:
+            order = np.random.default_rng(None if seed is None else (seed, fold)).permutation(train)
+            train = np.sort(order[: max(1, math.ceil(rows * len(train)))])
         p = surrogate.fit(x[train], y[train], domain=envelope).predict(x[test], variance=want)
         mean[test] = p.mean
         if want:

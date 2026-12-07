@@ -124,6 +124,10 @@ _SCHEMAS: Final[dict[str, Callable[[object], dict]]] = {
         'inputs': _box(f.domain),
         'outputs': {'kind': 'vector', 'width': f.net.arguments['widths'][-1]},
     },
+    'field_problem': lambda f: {
+        'inputs': _box(f.problem.domain),
+        'outputs': {'kind': 'scalar field', 'regions': [r.name for r in f.problem.regions]},
+    },
     'monotone_law': lambda f: {'inputs': {**_box(f.envelope), 'kind': 'scalar'}, 'outputs': {'kind': 'scalar'}},
     'play_hysteresis': lambda f: {
         'inputs': {**_box(f.envelope), 'kind': 'scalar history'},

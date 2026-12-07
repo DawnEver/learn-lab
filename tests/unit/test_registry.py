@@ -13,7 +13,8 @@ def _failing_import(missing: str):
 
     def fake(name, *args, **kwargs):
         if name == registry._DEEP:
-            raise ModuleNotFoundError(f'No module named {missing!r}', name=missing)
+            msg = f'No module named {missing!r}'
+            raise ModuleNotFoundError(msg, name=missing)
         return real(name, *args, **kwargs)
 
     return fake

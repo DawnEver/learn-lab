@@ -278,6 +278,7 @@ SCHEMA_FIELDS: Final[dict[str, Table | str]] = {
     'sparse_regression': _keys(inputs=_keys('kind', 'variables'), outputs=_keys('kind', 'targets')),
     'deep_ensemble': _keys(inputs=_BOX, outputs=_WIDTH),
     'physics_informed_field': _keys(inputs=_BOX, outputs=_WIDTH),
+    'field_problem': _keys(inputs=_BOX, outputs=_keys('kind', 'regions')),
     'monotone_law': _keys(inputs=_BOX, outputs=_keys('kind')),
     'play_hysteresis': _keys(inputs=_BOX, outputs=_keys('kind', 'plays')),
     'field_model': _keys(inputs=_CHANNELS, outputs=_CHANNELS_OUT),
@@ -298,6 +299,7 @@ _RUNTIME: Final = _keys('device', 'dtype', 'seed')
 _TAG_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'array': ('array',),
     'scalar': ('scalar',),
+    'complex': ('complex',),
     'enum': ('enum', 'value'),
     'tuple': ('tuple',),
     'frozenset': ('frozenset',),

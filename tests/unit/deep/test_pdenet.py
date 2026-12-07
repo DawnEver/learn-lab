@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 
+from learn_lab.deep import pdenet
 from learn_lab.deep.fit import Schedule
 from learn_lab.deep.pdenet import FittedPDENet, PDENet, StencilResponse
 from learn_lab.deep.runtime import Runtime
@@ -118,3 +119,15 @@ def test_advance_refuses_an_outside_rk4_stage_even_if_the_endpoint_is_inside():
     # For u'=-u and dt=3, RK4 tries -0.25 at its second stage, but returns 0.6875.
     with pytest.raises(Refused, match='PDE-Net RK4 stage'):
         law.advance(np.full((1, 3), 0.5), 3.0)
+
+
+def test_the_stencils_invert_the_moment_matrix():
+    net = StencilResponse(order=2, kernel=5, accuracy=2, degree=1, dx=1.0, constrained=True, seed=0)
+    moments = pdenet._moment_matrix(5)
+    np.testing.assert_allclose(net.inverse.numpy() @ moments, np.eye(5), atol=1e-12)
+
+
+def test_a_singular_moment_matrix_is_refused_naming_the_kernel(monkeypatch):
+    monkeypatch.setattr(pdenet, '_moment_matrix', lambda kernel: np.ones((kernel, kernel)))
+    with pytest.raises(Refused, match='5-point moment matrix is singular'):
+        StencilResponse(order=2, kernel=5, accuracy=2, degree=1, dx=1.0, constrained=True, seed=0)

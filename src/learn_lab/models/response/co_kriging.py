@@ -17,6 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numerics_lab.linear import LinearSolveError
+from numerics_lab.linear.cholesky import jittered_cholesky
 
 from learn_lab.errors import refuse
 from learn_lab.models.response.gaussian_process import (
@@ -45,7 +47,11 @@ def _gls(c: np.ndarray, trend: np.ndarray, values: np.ndarray) -> tuple[np.ndarr
     if chol is None:
         return None
     ct = chol.solve(trend)
-    coefficients = np.linalg.solve(trend.T @ ct, ct.T @ values)
+    try:  # no jitter rung: a jittered normal matrix would hide a rank-deficient trend behind made-up coefficients
+        normal = jittered_cholesky(trend.T @ ct, max_tries=0)
+    except LinearSolveError:
+        return None
+    coefficients = normal.solve(ct.T @ values)
     return coefficients, values - trend @ coefficients
 
 
@@ -90,6 +96,11 @@ class CoKriging:
     def _step(self, x: np.ndarray, values: np.ndarray, below: np.ndarray, envelope: BoxEnvelope) -> _Step:
         spread = float(np.std(values)) or 1.0
         v, trend = values / spread, np.column_stack([below / spread, np.ones(len(x))])
+        if np.linalg.matrix_rank(trend) < trend.shape[1]:
+            refuse(
+                'the co-Kriging trend [level below, 1] is rank-deficient: the level below predicts a constant '
+                "at this level's points, so its scale and the offset are not separately identified"
+            )
 
         u = envelope.unit(x)
 
@@ -105,7 +116,10 @@ class CoKriging:
         theta, _ = maximize_likelihood(
             likelihood, np.log(np.r_[1.0, np.ones(d), 1e-2]), box, restarts=self.restarts, seed=self.seed
         )
-        coefficients, residual = _gls(covariance(self.family, theta, u)[0], trend, v)
+        fitted = _gls(covariance(self.family, theta, u)[0], trend, v)
+        if fitted is None:
+            refuse(f'the co-Kriging step at theta {theta} has no generalized-least-squares solution')
+        coefficients, residual = fitted
         column = GaussianProcessColumn.at(self.family, theta, u, residual, level=0.0, scale=spread)
         return _Step(
             float(coefficients[0]), float(coefficients[1] * spread), FittedGaussianProcess(x, (column,), envelope)

@@ -41,7 +41,7 @@ from learn_lab.errors import Refused, refuse
 from learn_lab.protocol import training_data
 from learn_lab.registry import family
 from learn_lab.space import Choice, Family, Integer, Real, Space
-from learn_lab.validation import SCORES, cross_validate, score
+from learn_lab.validation import SCORES, cross_validate, kfold, score
 from learn_lab.validity import BoxEnvelope
 
 __all__ = ['FIDELITY_SCALES', 'Choice', 'Evaluation', 'Fidelity', 'Integer', 'Objective', 'Real', 'Space', 'objective']
@@ -133,11 +133,15 @@ class Objective:
         fixed: Mapping[str, object],
         checkpoint: object | None,
         fidelity: Fidelity | None = None,
+        groups: object | None = None,
     ) -> None:
         self.name, self.metric, self.k, self.seed, self.fidelity = name, metric, k, seed, fidelity
         self.fixed = MappingProxyType(dict(fixed))
         self._row, self._data, self._checkpoint = row, data, checkpoint
         self._evaluations: list[Evaluation] = []
+        self._groups = None if groups is None else np.array(groups, dtype=object, copy=True)
+        if self._groups is not None:
+            kfold(len(data[0]), k, seed=seed, groups=self._groups)
 
     @property
     def space(self) -> Space:
@@ -185,7 +189,9 @@ class Objective:
         failure = None
         try:
             with np.errstate(all='raise'):
-                predicted = cross_validate(declaration, x, y, k=self.k, seed=self.seed, domain=envelope, rows=rows).mean
+                predicted = cross_validate(
+                    declaration, x, y, k=self.k, seed=self.seed, domain=envelope, rows=rows, groups=self._groups
+                ).mean
             value = score(self.metric, y, predicted)
             value = -value if self.metric == 'r2' else value
             if not math.isfinite(value):
@@ -213,9 +219,13 @@ def objective(
     fixed: Mapping[str, object] | None = None,
     checkpoint: object | None = None,
     fidelity: Fidelity | None = None,
+    groups: object | None = None,
 ) -> Objective:
     """The :class:`Objective` of family *name* on ``(x, y)``: *k* folds split by *seed*, scored by *metric*,
     at the levels of *fidelity* when one is declared.
+
+    With *groups*, all observations sharing an identifier stay in the same fold for every candidate.
+    The objective takes a snapshot of the identifiers and refuses an invalid partition before searching.
     """
     if metric not in SCORES:
         refuse(f'a score is one of {list(SCORES)}, got {metric!r}')
@@ -249,4 +259,5 @@ def objective(
         fixed=fixed,
         checkpoint=checkpoint,
         fidelity=fidelity,
+        groups=groups,
     )

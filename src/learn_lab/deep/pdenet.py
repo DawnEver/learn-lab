@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 import torch
+from numerics_lab.linear.dense import least_squares
 from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
@@ -37,6 +38,14 @@ def _moment_matrix(kernel: int) -> np.ndarray:
     """``(kernel, kernel)``: row ``m`` maps a stencil's weights to its ``m``-th moment ``sum_s K_s s^m / m!``."""
     offsets = np.arange(kernel) - kernel // 2
     return np.stack([offsets.astype(float) ** m / math.factorial(m) for m in range(kernel)])
+
+
+def _moments_to_weights(kernel: int) -> np.ndarray:
+    """The inverse of :func:`_moment_matrix`; a singular one is refused naming *kernel* (no stencil is recovered)."""
+    moments = _moment_matrix(kernel)
+    if np.linalg.matrix_rank(moments) < kernel:
+        refuse(f'the {kernel}-point moment matrix is singular: its stencil weights are not determined by its moments')
+    return least_squares(moments, np.eye(kernel))
 
 
 class StencilResponse(nn.Module):
@@ -68,7 +77,7 @@ class StencilResponse(nn.Module):
         free = torch.randn((order + 1, kernel), generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
         self.register_buffer('fixed', torch.as_tensor(fixed))
         self.register_buffer('target', torch.as_tensor(target))
-        self.register_buffer('inverse', torch.as_tensor(np.linalg.inv(_moment_matrix(kernel))))
+        self.register_buffer('inverse', torch.as_tensor(_moments_to_weights(kernel)))
         self.register_buffer('scale', torch.as_tensor(float(dx)) ** -torch.arange(order + 1, dtype=torch.float64))
         self.register_buffer('mask', torch.ones(len(self.names), dtype=torch.float64))
         self.moments = nn.Parameter(

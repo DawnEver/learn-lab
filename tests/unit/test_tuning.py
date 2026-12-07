@@ -45,6 +45,34 @@ def test_every_call_sees_the_same_folds():
     assert f({'degree': 1}) == f({'degree': 1})
 
 
+def test_tuning_holds_out_complete_devices_for_every_candidate():
+    # Contiguous row folds each hold one snapshot of every device. A neighbor can memorize those devices.
+    devices = np.tile(np.arange(6), 3)
+    samples = devices[:, None].copy()
+    targets = samples**2
+    row_objective = objective('nearest_neighbors', samples, targets, metric='rmse', k=3)
+    grouped = objective('nearest_neighbors', samples, targets, metric='rmse', k=3, groups=devices)
+    one_neighbor = {'k': 1}
+    two_neighbors = {'k': 2}
+
+    assert row_objective(one_neighbor) == 0.0
+    first = grouped(one_neighbor)
+    second = grouped(two_neighbors)
+    assert first > 0.0
+    assert math.isfinite(first)
+    assert math.isfinite(second)
+
+    # Reusing a caller's label buffer must not change the partition of an already constructed objective.
+    devices[:] = 0
+    assert grouped(two_neighbors) == second
+    assert grouped(one_neighbor) == first
+
+
+def test_invalid_group_partition_is_refused_before_any_tuning_trial():
+    with pytest.raises(Refused, match='5 folds from 1 distinct groups'):
+        objective('polynomial', X, quadratic(X), groups=np.zeros(len(X), dtype=int))
+
+
 def test_fixed_settings_hold_for_every_call_in_a_declared_domain():
     cube = BoxEnvelope(-np.ones(2), np.ones(2))
     f = objective('bagging', X, quadratic(X), seed=2, domain=cube, fixed={'member': Polynomial(degree=2), 'seed': 4})

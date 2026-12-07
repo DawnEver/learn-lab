@@ -227,6 +227,8 @@ class _Writer:
             return {'enum': self._class(type(value), where), 'value': value.value}
         if value is None or isinstance(value, bool | int | float | str):
             return value
+        if isinstance(value, complex):  # JSON has no complex: the pair (real, imag) under its own tag
+            return {'complex': [value.real, value.imag]}
         if isinstance(value, list):
             return [self.encode(v, f'{where}[{i}]') for i, v in enumerate(value)]
         if isinstance(value, tuple):
@@ -272,7 +274,7 @@ def _resolve(path: object) -> type:
     return cls
 
 
-_TAGS: Final = ('array', 'scalar', 'enum', 'tuple', 'frozenset', 'dict', 'dataclass', 'module')
+_TAGS: Final = ('array', 'scalar', 'complex', 'enum', 'tuple', 'frozenset', 'dict', 'dataclass', 'module')
 
 
 class _Reader:
@@ -296,6 +298,9 @@ class _Reader:
             return self._array(node['array'])
         if tag == 'scalar':
             return self._array(node['scalar'])[()]
+        if tag == 'complex':
+            real, imag = node['complex']
+            return complex(real, imag)
         if tag == 'enum':
             return _resolve(node['enum'])(node['value'])
         if tag == 'tuple':

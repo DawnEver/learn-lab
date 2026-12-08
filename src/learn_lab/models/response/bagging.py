@@ -30,7 +30,7 @@ class Bagging:
     member: Surrogate = field(default_factory=RegressionTree)
     n_members: int = 10
     max_samples: float = 1.0
-    seed: int | None = None
+    seed: int = 0
 
     def __post_init__(self) -> None:
         if self.n_members < 2:

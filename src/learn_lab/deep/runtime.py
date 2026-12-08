@@ -7,6 +7,7 @@ against an adjoint or an FEA golden run ``float64``; data-driven fits may run ``
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -15,7 +16,7 @@ import torch
 
 from learn_lab.errors import refuse
 
-__all__ = ['Runtime']
+__all__ = ['Runtime', 'initialized']
 
 _DTYPES = {'float32': torch.float32, 'float64': torch.float64}
 
@@ -52,16 +53,36 @@ class Runtime:
         out = torch.as_tensor(np.asarray(array, dtype=float), dtype=self.torch_dtype, device=self.torch_device)
         return out.requires_grad_(grad)
 
-    def seeded(self) -> None:
-        """Make the fit reproducible: seed initialization and select deterministic kernels.
+    def seeded(self) -> torch.Generator:
+        """Make the fit reproducible: select deterministic kernels and return its initialization generator.
 
-        A seed alone does not fix a CUDA result: scatter sums (``index_add_``) accumulate in a nondeterministic
-        order, which moved a GNN's held-out error across its bar between runs. Deterministic kernels cost speed
-        and buy goldens; cuBLAS needs its workspace declared before its first call, so it is set here when absent.
+        Initialization draws from the returned CPU generator (seeded by :attr:`seed`), never torch's global
+        stream: build each module through :func:`initialized`, and hand a generator to every draw that takes one
+        (a fit's data draws use :meth:`generator`). Two fits never perturb each other's stream or the caller's.
+
+        Training-process exception (toolchain D158): a seed alone does not fix a CUDA result -- scatter sums
+        (``index_add_``) accumulate in a nondeterministic order, which moved a GNN's held-out error across its bar
+        between runs -- so this also flips two PROCESS-level switches: ``torch.use_deterministic_algorithms`` and,
+        when absent, ``CUBLAS_WORKSPACE_CONFIG`` (cuBLAS needs its workspace declared before its first call).
+        They run only here, when a fit asks for determinism, never at import.
         """
         os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
         torch.use_deterministic_algorithms(True, warn_only=True)
-        torch.manual_seed(self.seed)
+        return torch.Generator().manual_seed(self.seed)
+
+
+def initialized[M: torch.nn.Module](generator: torch.Generator, build: Callable[[], M]) -> M:
+    """The module *build* returns, its initial weights drawn from *generator*, which advances past the draws.
+
+    torch's module constructors (``nn.Linear.reset_parameters``, the ``nn.init`` calls inside them) take no
+    generator, so this is the one seeded-global piece: *build* runs on torch's global CPU stream inside a fork
+    set to *generator*'s state, and the caller's stream is restored after.
+    """
+    with torch.random.fork_rng(devices=[]):
+        torch.random.set_rng_state(generator.get_state())
+        module = build()
+        generator.set_state(torch.random.get_rng_state())
+    return module
 
 
 def numpy(tensor: torch.Tensor) -> np.ndarray:

@@ -18,7 +18,7 @@ from learn_lab.deep.networks import MLP
 from learn_lab.deep.physics import PhysicsInformedField
 from learn_lab.deep.preconditioner import LearnedPreconditioner
 from learn_lab.deep.registry import DEEP
-from learn_lab.deep.runtime import Runtime
+from learn_lab.deep.runtime import Runtime, initialized
 from learn_lab.errors import Refused
 from learn_lab.point_graph import intervals, mesh_graph
 
@@ -37,8 +37,7 @@ class Interrupted(Exception):
 
 def _problem(rows: list[int | None], *, stop_after: int | None = None):
     """A seeded net and a closure that records how many rows each call sees (``None``: all N)."""
-    RT.seeded()
-    net = MLP([2, 8, 1]).to(RT.torch_device, RT.torch_dtype)
+    net = initialized(RT.seeded(), lambda: MLP([2, 8, 1])).to(RT.torch_device, RT.torch_dtype)
     x = torch.linspace(-1, 1, 2 * N, dtype=RT.torch_dtype).reshape(N, 2)
     y = torch.sin(3 * x[:, :1]) * x[:, 1:]
 
@@ -78,9 +77,9 @@ def test_batch_none_is_the_plain_full_batch_adam_loop_bit_for_bit():
 
 def test_a_batched_adam_step_sees_batch_distinct_rows_drawn_afresh():
     seen = []
-    RT.seeded()
-    net = MLP([2, 4, 1]).to(RT.torch_device, RT.torch_dtype)
-    x = torch.randn(N, 2, dtype=RT.torch_dtype)
+    init = RT.seeded()
+    net = initialized(init, lambda: MLP([2, 4, 1])).to(RT.torch_device, RT.torch_dtype)
+    x = torch.randn(N, 2, generator=init, dtype=RT.torch_dtype)
 
     def loss(index):
         seen.append(index)
@@ -153,9 +152,8 @@ def calls(monkeypatch):
         sizes, parameters = [], list(parameters)
         if samples is not None:
             with torch.no_grad():  # the closure is a mean along its sample axis: order-free
-                RT.seeded()
-                permuted = loss(torch.randperm(samples, device=parameters[0].device))
-                RT.seeded()
+                order = torch.randperm(samples, generator=torch.Generator().manual_seed(0))
+                permuted = loss(order.to(parameters[0].device))
                 full = loss(None)
         else:
             permuted = full = None

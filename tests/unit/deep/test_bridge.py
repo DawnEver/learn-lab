@@ -7,7 +7,7 @@ import torch
 from learn_lab.deep.bridge import check_vjp, classical_op
 from learn_lab.deep.fit import Schedule, minimize
 from learn_lab.deep.networks import MLP
-from learn_lab.deep.runtime import Runtime
+from learn_lab.deep.runtime import Runtime, initialized
 from learn_lab.errors import Refused
 
 pytestmark = pytest.mark.torch
@@ -78,14 +78,13 @@ def test_the_gradient_through_the_bridge_matches_finite_differences_of_the_whole
 
 def test_a_network_upstream_of_the_classical_op_trains_end_to_end():
     rt = Runtime()
-    rt.seeded()
     op = classical_op(solve, adjoint)
     z = rt.tensor(np.linspace(-1, 1, 8)[:, None])
     # The target: what the solver returns for a planted input map x(z) = (z, 2z, -z, z^2) * 2.
     zn = z.cpu().numpy()
     planted = (zn * [1, 2, -1, 0] + zn**2 * [0, 0, 0, 1]) * 2
     target = rt.tensor(np.stack([solve(row) for row in planted]))
-    net = MLP([1, 16, N]).to(rt.torch_device, rt.torch_dtype)
+    net = initialized(rt.seeded(), lambda: MLP([1, 16, N])).to(rt.torch_device, rt.torch_dtype)
 
     def loss(_index=None):
         return ((torch.stack([op(row) for row in net(z)]) - target) ** 2).mean()

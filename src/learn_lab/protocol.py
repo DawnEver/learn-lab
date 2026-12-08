@@ -27,7 +27,16 @@ import numpy as np
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import BoxEnvelope, HullEnvelope
 
-__all__ = ['Fitted', 'Give', 'Prediction', 'Surrogate', 'query_points', 'require_gives', 'training_data']
+__all__ = [
+    'Fitted',
+    'Give',
+    'Prediction',
+    'Surrogate',
+    'observation_pair',
+    'query_points',
+    'require_gives',
+    'training_data',
+]
 
 
 class Give(StrEnum):
@@ -96,7 +105,7 @@ class Surrogate(Protocol):
     def fit(self, x: np.ndarray, y: np.ndarray, *, domain: BoxEnvelope | None = None) -> Fitted: ...
 
 
-def _observation_pair(measured: object, predicted: object) -> tuple[np.ndarray, np.ndarray]:
+def observation_pair(measured: object, predicted: object) -> tuple[np.ndarray, np.ndarray]:
     """Matched finite values for scoring; a vector denotes one output."""
 
     def matrix(values: object, role: str) -> np.ndarray:

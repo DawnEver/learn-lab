@@ -15,7 +15,8 @@ import pytest
 
 import learn_lab
 from learn_lab.artifact_fields import DATACLASS_FIELDS, MODULE_ARGUMENTS
-from learn_lab.deep.artifact import MODULES  # torch: this pin reflects; the manifest reader never does
+from learn_lab.deep import artifact  # noqa: F401 -- torch: importing the codec fills MODULES; the manifest reader never does
+from learn_lab.deep.networks import MODULES
 
 pytestmark = pytest.mark.torch
 

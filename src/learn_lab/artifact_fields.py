@@ -363,7 +363,7 @@ DATACLASS_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'learn_lab.validity:HullEnvelope': ('origin', 'basis', 'normals', 'offsets', 'slack', 'lower', 'upper'),
 }
 
-#: Each torch module of the deep codec's table (``learn_lab.deep.artifact.MODULES``) -> its constructor's argument
+#: Each torch module of the deep codec's table (``learn_lab.deep.networks.MODULES``) -> its constructor's argument
 #: names, in order: a module node's arguments store only the non-``None`` ones, and reading restores each absent
 #: declared one as ``None`` in this order. Pinned to the constructors' signatures by the same test.
 MODULE_ARGUMENTS: Final[dict[str, tuple[str, ...]]] = {

@@ -34,7 +34,7 @@ import torch
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
 from learn_lab.deep.networks import MonotoneScalar
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.errors import refuse
 from learn_lab.validity import BoxEnvelope
 
@@ -76,10 +76,10 @@ class MonotoneLaw:
         if self.input_warp not in INPUT_WARPS:
             refuse(f'input_warp is one of {INPUT_WARPS}, got {self.input_warp!r}')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         # Scale without shifting: a shift would break the exact oddness of the law.
         x_scale, y_scale = float(np.max(np.abs(x))) or 1.0, float(np.max(np.abs(y))) or 1.0
-        net = MonotoneScalar(self.hidden, odd=self.odd).to(rt.torch_device, rt.torch_dtype)
+        net = initialized(init, lambda: MonotoneScalar(self.hidden, odd=self.odd)).to(rt.torch_device, rt.torch_dtype)
         knee = None
         if self.input_warp == 'log':
             nonzero = np.abs(x[x != 0])

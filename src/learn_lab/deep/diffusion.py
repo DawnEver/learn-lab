@@ -25,7 +25,7 @@ from torch.utils.checkpoint import checkpoint as recomputed
 
 from learn_lab.deep.field import UNet
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import BoxEnvelope
@@ -82,22 +82,25 @@ class DiffusionField:
         if any(side % 2**self.levels for side in y.shape[2:]):
             refuse(f'{self.levels} levels need H and W divisible by {2**self.levels}, got {y.shape[2:]}')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sc, sy = Standardiser.of(c), Standardiser.of(y)
         ct, yt = rt.tensor(sc.forward(c)), rt.tensor(sy.forward(y))
         betas = linear_betas(self.noise_steps)
         abar = rt.tensor(np.cumprod(1 - betas))
         steps, chunk = self.noise_steps, self.chunk
-        net = UNet(y.shape[1] + c.shape[1] + 1, y.shape[1], width=self.width, levels=self.levels)
+        net = initialized(
+            init, lambda: UNet(y.shape[1] + c.shape[1] + 1, y.shape[1], width=self.width, levels=self.levels)
+        )
         net = net.to(rt.torch_device, rt.torch_dtype)
+        noise = rt.generator()  # the training draws: noise levels and noise, on the fit's device
 
         def squared(z: torch.Tensor, cc: torch.Tensor, t: torch.Tensor, eps: torch.Tensor) -> torch.Tensor:
             return ((net(_inputs(z, cc, t, steps)) - eps) ** 2).sum()
 
         def loss(index: torch.Tensor | None) -> torch.Tensor:
             cb, yb = take(index, ct, yt)
-            t = torch.randint(0, steps, (len(yb),), device=yb.device)
-            eps = torch.randn_like(yb)
+            t = torch.randint(0, steps, (len(yb),), generator=noise, device=yb.device)
+            eps = torch.randn(yb.shape, generator=noise, device=yb.device, dtype=yb.dtype)
             a = abar[t][:, None, None, None]
             z = a.sqrt() * yb + (1 - a).sqrt() * eps
             if chunk is None or chunk >= len(yb):

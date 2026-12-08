@@ -36,8 +36,8 @@ from torch import nn
 from torch.utils.checkpoint import checkpoint as recomputed
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
-from learn_lab.deep.networks import MLP
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.networks import MLP, rebuildable
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
 from learn_lab.point_graph import PointGraph
@@ -65,6 +65,7 @@ def _scalar(s: Standardiser, a: np.ndarray, *, back: bool = False) -> np.ndarray
     return (s.back(flat) if back else s.forward(flat)).reshape(a.shape)
 
 
+@rebuildable('DeepONetNet')
 class _DeepONetNet(nn.Module):
     def __init__(self, sensors: int, dim: int, hidden: Sequence[int], basis: int, lower, upper) -> None:
         super().__init__()
@@ -108,10 +109,12 @@ class DeepONet:
                 f'got {u.shape}, {y.shape}, {g.shape}'
             )
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         su, sg = Standardiser.of(u.reshape(-1, 1)), Standardiser.of(g.reshape(-1, 1))
         box = BoxEnvelope.of(y, margin=self.margin)
-        net = _DeepONetNet(u.shape[1], y.shape[1], self.hidden, self.basis, box.lower, box.upper)
+        net = initialized(
+            init, lambda: _DeepONetNet(u.shape[1], y.shape[1], self.hidden, self.basis, box.lower, box.upper)
+        )
         net = net.to(rt.torch_device, rt.torch_dtype)
         ut, yt, gt = rt.tensor(_scalar(su, u)), rt.tensor(y), rt.tensor(_scalar(sg, g))
 
@@ -199,6 +202,7 @@ def _pointwise(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return layer(x.movedim(1, last)).movedim(last, 1)
 
 
+@rebuildable('FNONet')
 class _FNONet(nn.Module):
     def __init__(self, c_in: int, c_out: int, *, modes: Sequence[int], width: int, layers: int) -> None:
         super().__init__()
@@ -260,9 +264,11 @@ class FNO:
             refuse(f'a {dims}-D FNO is fitted on (n, c, *{dims} grid axes) pairs, got {x.shape} -> {y.shape}')
         _require_modes_fit(self.modes, x.shape[2:])
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sx, sy = Standardiser.of(x), Standardiser.of(y)
-        net = _FNONet(x.shape[1], y.shape[1], modes=self.modes, width=self.width, layers=self.layers)
+        net = initialized(
+            init, lambda: _FNONet(x.shape[1], y.shape[1], modes=self.modes, width=self.width, layers=self.layers)
+        )
         net = net.to(rt.torch_device, rt.torch_dtype)
         xt, yt = rt.tensor(sx.forward(x)), rt.tensor(sy.forward(y))
 
@@ -370,6 +376,7 @@ class _Block(nn.Module):
         return h + self.mlp(self.norm_mlp(h))
 
 
+@rebuildable('TransformerNet')
 class _TransformerNet(nn.Module):
     def __init__(
         self, c_in: int, c_out: int, *, width: int, heads: int, layers: int, kernel: str, causal: bool, lower, upper
@@ -444,19 +451,22 @@ class TransformerOperator:
                 f'got {x.shape}, {c.shape}, {y.shape}'
             )
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sx, sy = Standardiser.of(x), Standardiser.of(y)
         box = BoxEnvelope.of(c, margin=self.margin)
-        net = _TransformerNet(
-            x.shape[1],
-            y.shape[1],
-            width=self.width,
-            heads=self.heads,
-            layers=self.layers,
-            kernel=self.kernel,
-            causal=self.causal,
-            lower=box.lower,
-            upper=box.upper,
+        net = initialized(
+            init,
+            lambda: _TransformerNet(
+                x.shape[1],
+                y.shape[1],
+                width=self.width,
+                heads=self.heads,
+                layers=self.layers,
+                kernel=self.kernel,
+                causal=self.causal,
+                lower=box.lower,
+                upper=box.upper,
+            ),
         ).to(rt.torch_device, rt.torch_dtype)
         xt, ct, yt = rt.tensor(sx.forward(x)), rt.tensor(c), rt.tensor(sy.forward(y))
         chunk = self.chunk
@@ -540,6 +550,8 @@ class _PhysicsAttention(nn.Module):
         self.qkv = nn.Linear(head, 3 * head, bias=False)
         self.out = nn.Linear(width, width)
         self.last: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None
+        #: The Gumbel draws' generator, set by the fit that trains this block; training with Gumbel needs one.
+        self.noise: torch.Generator | None = None
 
     def forward(self, h: torch.Tensor, measure: torch.Tensor | None = None) -> torch.Tensor:
         n, p, w = h.shape
@@ -549,7 +561,10 @@ class _PhysicsAttention(nn.Module):
         if self.local is not None:
             tau = tau + self.local(mid)
         if self.gumbel and self.training:
-            u = torch.rand_like(logits).clamp(1e-12, 1.0 - 1e-12)
+            if self.noise is None:
+                refuse("a Gumbel slice trains on its fit's generator; set the attention's noise before training")
+            u = torch.rand(logits.shape, generator=self.noise, device=logits.device, dtype=logits.dtype)
+            u = u.clamp(1e-12, 1.0 - 1e-12)
             logits = logits - torch.log(-torch.log(u))
         weights = torch.softmax(logits / tau.clamp_min(1e-2), dim=-1)  # (n, H, p, M)
         pooled = weights if measure is None else weights * measure[:, None, :, None]
@@ -572,6 +587,7 @@ class _TransolverBlock(nn.Module):
         return h + self.mlp(self.norm_mlp(h))
 
 
+@rebuildable('TransolverNet')
 class _TransolverNet(nn.Module):
     def __init__(
         self,
@@ -741,23 +757,30 @@ class Transolver:
             box = BoxEnvelope(lower, upper)
             box.require(points, 'a Transolver training point')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sx, sy = Standardiser.of(x), Standardiser.of(y)
-        net = _TransolverNet(
-            x.shape[1],
-            y.shape[1],
-            width=self.width,
-            heads=self.heads,
-            layers=self.layers,
-            slices=self.slices,
-            mlp_ratio=self.mlp_ratio,
-            temperature=self.temperature,
-            adaptive_temperature=self.adaptive_temperature,
-            gumbel=self.gumbel,
-            reference=self.reference,
-            lower=box.lower,
-            upper=box.upper,
+        net = initialized(
+            init,
+            lambda: _TransolverNet(
+                x.shape[1],
+                y.shape[1],
+                width=self.width,
+                heads=self.heads,
+                layers=self.layers,
+                slices=self.slices,
+                mlp_ratio=self.mlp_ratio,
+                temperature=self.temperature,
+                adaptive_temperature=self.adaptive_temperature,
+                gumbel=self.gumbel,
+                reference=self.reference,
+                lower=box.lower,
+                upper=box.upper,
+            ),
         ).to(rt.torch_device, rt.torch_dtype)
+        noise = rt.generator()  # the Gumbel slice draws, on the fit's device
+        for attention in net.modules():
+            if isinstance(attention, _PhysicsAttention):
+                attention.noise = noise
         a = _measure(measure, x, 'the point measure')
         xt, ct, yt = rt.tensor(sx.forward(x)), rt.tensor(c), rt.tensor(sy.forward(y))
         at = None if a is None else rt.tensor(a)
@@ -834,6 +857,7 @@ class FittedTransolver:
         return self.outputs.back(numpy(out))
 
 
+@rebuildable('GraphOperatorNet')
 class _GraphOperatorNet(nn.Module):
     def __init__(
         self, c_in: int, c_out: int, *, dimension: int, width: int, layers: int, kernel_width: int, lower, upper
@@ -917,18 +941,21 @@ class GraphOperator:
         xs = np.concatenate([channel_entries(g.x).reshape(-1, g.x.shape[1]) for g in groups])
         ys = np.concatenate([channel_entries(g.y).reshape(-1, g.y.shape[1]) for g in groups])
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sx, sy = Standardiser.of(xs), Standardiser.of(ys)
         box = BoxEnvelope.of(np.concatenate([g.graph.points for g in groups]), margin=self.margin)
-        net = _GraphOperatorNet(
-            xs.shape[1],
-            ys.shape[1],
-            dimension=box.width,
-            width=self.width,
-            layers=self.layers,
-            kernel_width=self.kernel_width,
-            lower=box.lower,
-            upper=box.upper,
+        net = initialized(
+            init,
+            lambda: _GraphOperatorNet(
+                xs.shape[1],
+                ys.shape[1],
+                dimension=box.width,
+                width=self.width,
+                layers=self.layers,
+                kernel_width=self.kernel_width,
+                lower=box.lower,
+                upper=box.upper,
+            ),
         ).to(rt.torch_device, rt.torch_dtype)
         tensors = [
             (rt.tensor(sx.forward(g.x)), rt.tensor(sy.forward(g.y)), _graph_tensors(rt, g.graph)) for g in groups

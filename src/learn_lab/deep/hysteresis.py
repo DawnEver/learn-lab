@@ -63,8 +63,8 @@ import torch
 from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
-from learn_lab.deep.networks import MonotoneScalar
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.networks import MonotoneScalar, rebuildable
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import BoxEnvelope
 
@@ -119,6 +119,7 @@ def dissipation(step: Step, state: np.ndarray, cycle: np.ndarray, *, input_is: C
     return float(np.sum(0.5 * (y[1:] + y[:-1]) * np.diff(x)))
 
 
+@rebuildable('PlayBank')
 class PlayBank(nn.Module):
     """The operator on scaled input/output: ``F(a x + w . p(x))`` (effort), ``a u + w . (u - p(u))`` with
     ``u = G(x)`` (displacement), or -- *inverted* -- the displacement-driven exact inverse of an effort bank.
@@ -283,7 +284,7 @@ class PlayHysteresis:
         if self.plays < 1 or self.hidden < 1:
             refuse(f'a play bank has >= 1 play and >= 1 hidden unit, got {self.plays}, {self.hidden}')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         # Scale without shifting: a shift would break the exact oddness of the operator.
         seen = np.concatenate(xs)
         x_scale = float(np.max(np.abs(seen))) or 1.0
@@ -294,8 +295,16 @@ class PlayHysteresis:
         y_pad = np.stack([np.pad(y, (0, length - y.size), mode='edge') for y in ys]) / y_scale
         mask = rt.tensor(np.arange(length)[None, :] < np.array([x.size for x in xs])[:, None])
         x_t, y_t = rt.tensor(x_pad), rt.tensor(y_pad)
-        bank = PlayBank(
-            self.plays, self.hidden, odd=self.odd, input_is=self.input_is, shaped=self.shaped, inverted=self.inverted
+        bank = initialized(
+            init,
+            lambda: PlayBank(
+                self.plays,
+                self.hidden,
+                odd=self.odd,
+                input_is=self.input_is,
+                shaped=self.shaped,
+                inverted=self.inverted,
+            ),
         ).to(rt.torch_device, rt.torch_dtype)
         # An inverted bank is an effort bank: fitted on the histories read the other way, its residual in the
         # displacement -- the variable the declared input is.

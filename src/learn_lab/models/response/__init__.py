@@ -29,6 +29,7 @@ from learn_lab.models.response.gaussian_process import FittedGaussianProcess, Ga
 from learn_lab.models.response.gradient_enhanced import FittedGradientEnhanced, GradientEnhancedKriging
 from learn_lab.models.response.kernel import KERNEL_FAMILIES
 from learn_lab.models.response.law_residual import FittedLawResidual, LawResidual
+from learn_lab.models.response.likelihood import Box
 from learn_lab.models.response.multi_output import FittedMultiOutput, MultiOutputKriging
 from learn_lab.models.response.neighbors import NEIGHBOR_WEIGHTS, FittedNeighbors, NearestNeighbors
 from learn_lab.models.response.neural import ACTIVATIONS, MultilayerPerceptron, Network
@@ -45,6 +46,7 @@ __all__ = [
     'SPLITTERS',
     'WEIGHTINGS',
     'Bagging',
+    'Box',
     'ChaosExpansion',
     'CloughTocher',
     'CoKriging',

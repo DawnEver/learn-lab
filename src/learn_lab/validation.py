@@ -30,7 +30,7 @@ import numpy as np
 from scipy.special import ndtri
 
 from learn_lab.errors import refuse, require_finite
-from learn_lab.protocol import Fitted, Prediction, Surrogate, _observation_pair, training_data
+from learn_lab.protocol import Fitted, Prediction, Surrogate, observation_pair, training_data
 from learn_lab.validity import BoxEnvelope
 
 __all__ = [
@@ -93,7 +93,7 @@ def score(metric: str, measured: object, predicted: object) -> float:
     """*metric* of *predicted* against *measured* (in that order), averaged over the output columns."""
     if metric not in _SCORERS:
         refuse(f'a score is one of {list(SCORES)}, got {metric!r}')
-    m, p = _observation_pair(measured, predicted)
+    m, p = observation_pair(measured, predicted)
     door = f'{metric} is outside the supported numeric range; rescale measured and predicted values together'
     try:
         with np.errstate(over='raise', invalid='raise'):
@@ -307,7 +307,7 @@ def calibration(measured: object, prediction: Prediction) -> Calibration:
     """How well *prediction*'s ``N(mean, variance)`` describes *measured* (see the module docstring)."""
     if prediction.variance is None:
         refuse('calibration reads a predicted variance; this prediction carries none')
-    m, mean = _observation_pair(measured, prediction.mean)
+    m, mean = observation_pair(measured, prediction.mean)
     variance = require_finite(prediction.variance, 'predicted variance')
     if np.any(variance <= 0):
         refuse('calibration needs a variance > 0 at every point')

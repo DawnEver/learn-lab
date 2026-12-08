@@ -85,7 +85,7 @@ import torch
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize
 from learn_lab.deep.networks import MLP
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.errors import refuse
 from learn_lab.validity import BoxEnvelope
 
@@ -312,7 +312,7 @@ class PhysicsInformedField:
         if identify and observations is None:
             refuse('identifying parameters needs observations; none were given')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         dim = provider.domain.width
         ansatz = None
         if self.ansatz:
@@ -323,8 +323,11 @@ class PhysicsInformedField:
         features = getattr(provider, 'features', None)
         if features is not None:
             dim = int(features(rt.tensor(provider.domain.lower[None, :])).shape[1])
-        net = MLP(
-            [dim, *self.hidden, provider.latent if self.ansatz else provider.outputs], input_scale=self.input_scale
+        net = initialized(
+            init,
+            lambda: MLP(
+                [dim, *self.hidden, provider.latent if self.ansatz else provider.outputs], input_scale=self.input_scale
+            ),
         ).to(rt.torch_device, rt.torch_dtype)
         params = {
             name: torch.tensor(

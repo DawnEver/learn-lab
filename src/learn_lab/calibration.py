@@ -32,7 +32,7 @@ from scipy.special import ndtri
 
 from learn_lab.errors import refuse, require_finite
 from learn_lab.models.response.gaussian_process import FittedGaussianProcess
-from learn_lab.protocol import Fitted, Give, Prediction, Surrogate, _observation_pair, training_data
+from learn_lab.protocol import Fitted, Give, Prediction, Surrogate, observation_pair, training_data
 from learn_lab.validity import BoxEnvelope
 
 __all__ = ['ConformalInterval', 'IntervalReport', 'conformal', 'jackknife', 'split_conformal']
@@ -95,7 +95,7 @@ class ConformalInterval:
 
     def report(self, measured: object, prediction: Prediction) -> IntervalReport:
         """Empirical coverage and sharpness on *measured* -- rows held out of the fit AND of the calibration."""
-        m, _ = _observation_pair(measured, prediction.mean)
+        m, _ = observation_pair(measured, prediction.mean)
         lower, upper = self.interval(prediction)
         inside = (m >= lower) & (m <= upper)
         with np.errstate(over='ignore', under='ignore'):
@@ -110,7 +110,7 @@ class ConformalInterval:
 def conformal(measured: object, prediction: Prediction, *, coverage: float) -> ConformalInterval:
     """The interval at *coverage* calibrated on rows the model was NOT fitted on (see the module docstring)."""
     coverage = _coverage(coverage)
-    m, mean = _observation_pair(measured, prediction.mean)
+    m, mean = observation_pair(measured, prediction.mean)
     n = len(m)
     base = int((n + 1) * coverage)
     # Compare in probability space: the product can round on either side of an integer.

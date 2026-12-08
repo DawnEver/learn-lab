@@ -26,7 +26,8 @@ from numerics_lab.linear.dense import least_squares
 from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.networks import rebuildable
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.equation import pde_library
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import BoxEnvelope
@@ -48,6 +49,7 @@ def _moments_to_weights(kernel: int) -> np.ndarray:
     return least_squares(moments, np.eye(kernel))
 
 
+@rebuildable('StencilResponse')
 class StencilResponse(nn.Module):
     """The moment-parametrised stencils and the library response: ``u (n, N) -> u_t (n, N)``, periodic."""
 
@@ -151,15 +153,18 @@ class PDENet:
         if not (math.isfinite(dt) and math.isfinite(dx) and dt > 0 and dx > 0):
             refuse(f'a PDE grid needs finite positive dt and dx, got {dt}, {dx}')
         rt = self.runtime
-        rt.seeded()
-        net = StencilResponse(
-            order=self.order,
-            kernel=self.kernel,
-            accuracy=self.accuracy,
-            degree=self.degree,
-            dx=float(dx),
-            constrained=self.constrained,
-            seed=rt.seed,
+        init = rt.seeded()
+        net = initialized(
+            init,
+            lambda: StencilResponse(
+                order=self.order,
+                kernel=self.kernel,
+                accuracy=self.accuracy,
+                degree=self.degree,
+                dx=float(dx),
+                constrained=self.constrained,
+                seed=rt.seed,
+            ),
         ).to(rt.torch_device, rt.torch_dtype)
         x0, x1 = rt.tensor(u0), rt.tensor(u1)
         # The residual is a rate: the one-step change over dt, so its scale is the data's, not dt's.

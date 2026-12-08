@@ -22,7 +22,7 @@ from torch.utils.checkpoint import checkpoint as recomputed
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
 from learn_lab.deep.networks import rebuildable
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import ChannelEnvelope
@@ -79,10 +79,12 @@ class FieldModel:
         if any(side % 2**self.levels for side in x.shape[2:]):
             refuse(f'{self.levels} levels need H and W divisible by {2**self.levels}, got {x.shape[2:]}')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sx, sy = Standardiser.of(x), Standardiser.of(y)
         xt, yt = rt.tensor(sx.forward(x)), rt.tensor(sy.forward(y))
-        net = UNet(x.shape[1], y.shape[1], width=self.width, levels=self.levels).to(rt.torch_device, rt.torch_dtype)
+        net = initialized(init, lambda: UNet(x.shape[1], y.shape[1], width=self.width, levels=self.levels)).to(
+            rt.torch_device, rt.torch_dtype
+        )
 
         chunk = self.chunk
 

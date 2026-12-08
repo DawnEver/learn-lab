@@ -31,7 +31,7 @@ from torch import nn
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize
 from learn_lab.deep.graph import MessagePassing, owners, subgraph
 from learn_lab.deep.networks import MLP, rebuildable
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import ChannelEnvelope
 
@@ -140,7 +140,7 @@ class LearnedPreconditioner:
         values = np.concatenate([s.values for s in systems])
         edges = np.concatenate([s.edges + o for s, o in zip(systems, offsets, strict=False)], axis=1)
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         total = int(offsets[-1])
         if self.probes is None:  # block identity: column i is node i of every block -> the exact Frobenius norm
             w = np.zeros((total, max(s.n for s in systems)))
@@ -149,7 +149,9 @@ class LearnedPreconditioner:
             wt = rt.tensor(w)
         else:
             wt = torch.randn(total, self.probes, generator=rt.generator(), device=rt.torch_device, dtype=rt.torch_dtype)
-        net = _PreconditionerNet(hidden=self.hidden, rounds=self.rounds).to(rt.torch_device, rt.torch_dtype)
+        net = initialized(init, lambda: _PreconditionerNet(hidden=self.hidden, rounds=self.rounds)).to(
+            rt.torch_device, rt.torch_dtype
+        )
         nt, et, vt = rt.tensor(nodes), torch.as_tensor(edges, device=rt.torch_device), rt.tensor(values)
         lower = torch.as_tensor(np.flatnonzero(edges[1] > edges[0]), device=rt.torch_device)
         owner = owners(offsets, rt.torch_device)

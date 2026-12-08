@@ -17,7 +17,7 @@ import torch
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
 from learn_lab.deep.networks import MLP
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import BoxEnvelope, Validity
 
@@ -64,14 +64,16 @@ class NeuralODE:
         if not np.all(dt > 0) or np.ptp(dt) > 1e-9 * dt.mean():
             refuse('the sample times must be uniform and increasing')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         flat = x.reshape(-1, x.shape[2])
         shift, scale = flat.mean(0), np.where(flat.std(0) > 0, flat.std(0), 1.0)
         z = (x - shift) / scale
         windows = np.stack([z[:, i : i + self.horizon + 1] for i in range(t.size - self.horizon)], 1)
         windows = rt.tensor(windows.reshape(-1, self.horizon + 1, x.shape[2]))
         window_t = rt.tensor(t[: self.horizon + 1] - t[0])
-        net = MLP([x.shape[2], *self.hidden, x.shape[2]], activation='tanh').to(rt.torch_device, rt.torch_dtype)
+        net = initialized(init, lambda: MLP([x.shape[2], *self.hidden, x.shape[2]], activation='tanh')).to(
+            rt.torch_device, rt.torch_dtype
+        )
         time_scale = float(t[-1] - t[0])
 
         def loss(index: torch.Tensor | None) -> torch.Tensor:

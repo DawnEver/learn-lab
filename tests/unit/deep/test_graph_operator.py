@@ -14,7 +14,7 @@ import torch
 from learn_lab.deep.fit import Schedule, minimize
 from learn_lab.deep.networks import MLP
 from learn_lab.deep.operator import GraphOperator, GraphSamples
-from learn_lab.deep.runtime import Runtime
+from learn_lab.deep.runtime import Runtime, initialized
 from learn_lab.errors import Refused
 from learn_lab.point_graph import intervals, mesh_graph
 
@@ -78,9 +78,8 @@ def test_the_operator_learned_on_one_point_set_holds_on_a_finer_one(fitted) -> N
 def test_a_pointwise_network_without_message_passing_misses_the_bar() -> None:
     """PLANTED CONTROL: same inputs (f and x at each point), no neighborhood."""
     rt = CPU64
-    rt.seeded()
     rows = np.column_stack([F[:, 0].ravel(), np.tile(TRAIN, len(F))])
-    net = MLP([2, 64, 64, 1], activation='gelu').to(rt.torch_device, rt.torch_dtype)
+    net = initialized(rt.seeded(), lambda: MLP([2, 64, 64, 1], activation='gelu')).to(rt.torch_device, rt.torch_dtype)
     xt, yt = rt.tensor(rows), rt.tensor(U[:, 0].ravel()[:, None])
 
     def loss(_index=None) -> torch.Tensor:

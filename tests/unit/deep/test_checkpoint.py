@@ -18,7 +18,7 @@ from learn_lab.deep import fit
 from learn_lab.deep.constitutive import MonotoneLaw
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize
 from learn_lab.deep.networks import MLP
-from learn_lab.deep.runtime import Runtime
+from learn_lab.deep.runtime import Runtime, initialized
 from learn_lab.errors import Refused
 
 pytestmark = pytest.mark.torch
@@ -48,8 +48,8 @@ POLISHED = Schedule(adam_steps=4, learning_rate=1e-2, lbfgs_steps=6)
 
 
 def _fit(checkpoint=None, *, stop_after=None, config=CONFIG, schedule=SCHEDULE, shift=0.0):
-    RT.seeded()
-    net = MLP([2, 8, 1]).to(RT.torch_device, RT.torch_dtype)
+    torch.manual_seed(0)  # the loss's noise draws torch's global stream, which a checkpoint saves and restores
+    net = initialized(RT.seeded(), lambda: MLP([2, 8, 1])).to(RT.torch_device, RT.torch_dtype)
     x = torch.linspace(-1, 1, 16, dtype=RT.torch_dtype).reshape(8, 2) + shift
     calls = 0
 

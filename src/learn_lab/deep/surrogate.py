@@ -15,7 +15,7 @@ import torch
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize, take
 from learn_lab.deep.networks import MLP
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.errors import refuse
 from learn_lab.protocol import Give, Prediction, require_gives, training_data
 from learn_lab.validity import BoxEnvelope
@@ -52,8 +52,8 @@ class DeepEnsemble:
         xt, yt = rt.tensor((x - x_shift) / x_scale), rt.tensor((y - y_shift) / y_scale)
         nets, histories = [], []
         for member in range(self.members):
-            replace(rt, seed=rt.seed + member).seeded()
-            net = MLP([x.shape[1], *self.hidden, y.shape[1]], activation='silu')
+            init = replace(rt, seed=rt.seed + member).seeded()
+            net = initialized(init, lambda: MLP([x.shape[1], *self.hidden, y.shape[1]], activation='silu'))
             net = net.to(rt.torch_device, rt.torch_dtype)
             histories.append(
                 minimize(

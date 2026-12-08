@@ -22,7 +22,7 @@ from torch import nn
 
 from learn_lab.deep.fit import Checkpoint, Schedule, minimize
 from learn_lab.deep.networks import MLP, rebuildable
-from learn_lab.deep.runtime import Runtime, numpy
+from learn_lab.deep.runtime import Runtime, initialized, numpy
 from learn_lab.deep.standardize import Standardiser
 from learn_lab.errors import refuse, require_finite
 from learn_lab.validity import ChannelEnvelope
@@ -120,11 +120,14 @@ class GraphModel:
         if y.ndim != 2 or y.shape[0] != graphs.nodes.shape[0]:
             refuse(f'node targets are (N, k) with N = {graphs.nodes.shape[0]}, got {y.shape}')
         rt = self.runtime
-        rt.seeded()
+        init = rt.seeded()
         sx, sy = Standardiser.of(graphs.nodes), Standardiser.of(y)
         se = None if graphs.edge_features is None else Standardiser.of(graphs.edge_features)
         edge_in = 0 if se is None else graphs.edge_features.shape[1]
-        net = MessagePassing(graphs.nodes.shape[1], edge_in, y.shape[1], hidden=self.hidden, rounds=self.rounds)
+        net = initialized(
+            init,
+            lambda: MessagePassing(graphs.nodes.shape[1], edge_in, y.shape[1], hidden=self.hidden, rounds=self.rounds),
+        )
         net = net.to(rt.torch_device, rt.torch_dtype)
         inputs = _tensors(rt, graphs, sx, se)
         yt = rt.tensor(sy.forward(y))

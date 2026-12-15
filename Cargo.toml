@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+members = ["crates/learn_operators"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.91"
+
+[workspace.dependencies]
+numerics = { git = "https://github.com/DawnEver/numerics-lab.git", rev = "4fb3c9006d47b8b2915b2c9828629e0d77accaea" }
+robust = "1.2"
+tract-onnx = "0.23"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[workspace.lints.clippy.all]
+level = "deny"
+priority = -1
+
+[workspace.lints.clippy.pedantic]
+level = "warn"
+priority = -1
+
+[profile.release]
+lto = true
+codegen-units = 1

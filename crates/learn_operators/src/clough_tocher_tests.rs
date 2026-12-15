@@ -67,24 +67,24 @@ fn the_surface_and_its_slope_are_continuous_across_an_interior_edge() {
     let flat: Vec<[f64; 2]> = nodes().iter().map(|p| [p[0], p[1]]).collect();
     let tris = delaunay_2d(&flat).unwrap();
     let surface = Surface::fit(&flat, &values, tris, 1e-6, 400).unwrap();
-    let (t, k) = (0..surface.triangles.len())
+    let (tri_idx, edge_idx) = (0..surface.triangles.len())
         .flat_map(|t| (0..3).map(move |k| (t, k)))
         .find(|&(t, k)| surface.neighbors[t][k].is_some())
         .unwrap();
-    let tri = surface.triangles[t];
-    let (a, b) = (flat[tri[(k + 1) % 3]], flat[tri[(k + 2) % 3]]);
-    let mid = [0.6 * a[0] + 0.4 * b[0], 0.6 * a[1] + 0.4 * b[1]];
-    let normal = [b[1] - a[1], a[0] - b[0]];
-    let h = 1e-6;
-    let at = |s: f64| {
-        let x = vec![mid[0] + s * normal[0], mid[1] + s * normal[1]];
-        predict_mean(&nodes(), &values, 1e-6, 400, &[x]).unwrap()[0][0]
+    let tri = surface.triangles[tri_idx];
+    let (v0, v1) = (flat[tri[(edge_idx + 1) % 3]], flat[tri[(edge_idx + 2) % 3]]);
+    let mid = [0.6 * v0[0] + 0.4 * v1[0], 0.6 * v0[1] + 0.4 * v1[1]];
+    let normal = [v1[1] - v0[1], v0[0] - v1[0]];
+    let step = 1e-6;
+    let at = |offset: f64| {
+        let query = vec![mid[0] + offset * normal[0], mid[1] + offset * normal[1]];
+        predict_mean(&nodes(), &values, 1e-6, 400, &[query]).unwrap()[0][0]
     };
-    let (left, center, right) = (at(-h), at(0.0), at(h));
-    let (left2, right2) = (at(-2.0 * h), at(2.0 * h));
+    let (left, center, right) = (at(-step), at(0.0), at(step));
+    let (left2, right2) = (at(-2.0 * step), at(2.0 * step));
     assert!((left - center).abs() < 1e-5 && (right - center).abs() < 1e-5);
-    let slope_left = (center - left2) / (2.0 * h);
-    let slope_right = (right2 - center) / (2.0 * h);
+    let slope_left = (center - left2) / (2.0 * step);
+    let slope_right = (right2 - center) / (2.0 * step);
     assert!(
         (slope_left - slope_right).abs() < 1e-4,
         "slope jumps across the edge: {slope_left} vs {slope_right}"

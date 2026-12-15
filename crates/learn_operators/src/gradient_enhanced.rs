@@ -143,16 +143,16 @@ mod tests {
     /// `e^{-u^2/2} (v + u s)`: it reproduces value v and slope s at u = 0, with variance `1 - e^{-u^2} (1 + u^2)`.
     #[test]
     fn a_one_point_fit_reproduces_its_value_and_slope() {
-        let (v, s) = (0.7, -1.3);
+        let (val, slope) = (0.7, -1.3);
         let column = Column {
             theta: &[0.0, 0.0],
             lower: &[vec![1.0, 0.0], vec![0.0, 1.0]],
-            alpha: &[v, s],
+            alpha: &[val, slope],
             level: 2.0,
             scale: 3.0,
         };
         // envelope [5, 7]: raw 5 -> unit 0, raw 6 -> unit 0.5.
-        let p = predict(
+        let pred = predict(
             &[5.0],
             &[2.0],
             &[vec![5.0]],
@@ -162,16 +162,19 @@ mod tests {
             true,
         )
         .unwrap();
-        let (mean, var, grad) = (p.mean, p.variance.unwrap(), p.gradient.unwrap());
-        assert!((mean[0][0] - (2.0 + 3.0 * v)).abs() < 1e-14);
-        assert!((grad[0][0][0] - 3.0 * s / 2.0).abs() < 1e-14);
+        let (mean, var, grad) = (pred.mean, pred.variance.unwrap(), pred.gradient.unwrap());
+        assert!((mean[0][0] - (2.0 + 3.0 * val)).abs() < 1e-14);
+        assert!((grad[0][0][0] - 3.0 * slope / 2.0).abs() < 1e-14);
         assert!(var[0][0].abs() < 1e-14);
-        let u = 0.5_f64;
-        let e = (-0.5 * u * u).exp();
-        assert!((mean[1][0] - (2.0 + 3.0 * e * (v + u * s))).abs() < 1e-14);
-        // d/du [e (v + u s)] = e (s - u (v + u s))
-        assert!((grad[1][0][0] - 3.0 * e * (s - u * (v + u * s)) / 2.0).abs() < 1e-14);
-        assert!((var[1][0] - 9.0 * (1.0 - e * e * (1.0 + u * u))).abs() < 1e-14);
+        let unit = 0.5_f64;
+        let decay = (-0.5 * unit * unit).exp();
+        assert!((mean[1][0] - (2.0 + 3.0 * decay * (val + unit * slope))).abs() < 1e-14);
+        // d/du [e (val + u slope)] = e (slope - u (val + u slope))
+        assert!(
+            (grad[1][0][0] - 3.0 * decay * (slope - unit * (val + unit * slope)) / 2.0).abs()
+                < 1e-14
+        );
+        assert!((var[1][0] - 9.0 * (1.0 - decay * decay * (1.0 + unit * unit))).abs() < 1e-14);
     }
 
     /// In two inputs, the analytic gradient agrees with a central difference of the (analytically tested) mean.

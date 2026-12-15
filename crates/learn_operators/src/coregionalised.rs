@@ -25,6 +25,7 @@ pub struct Coregionalised<'a> {
 /// # Errors
 /// [`OperatorError::Failed`] for an undeclared family, malformed state or points, a singular factor, or a
 /// nonfinite prediction.
+#[allow(clippy::too_many_lines)] // full ICM posterior (mean, variance, gradient) kept in one cohesive pass
 pub fn predict(
     envelope_lower: &[f64],
     span: &[f64],
@@ -34,21 +35,22 @@ pub fn predict(
     gradient: bool,
 ) -> Result<Prediction, OperatorError> {
     let unit = UnitBox::checked(envelope_lower, span)?;
-    let d = unit.width();
+    let width = unit.width();
     let rho = Correlation::named(model.family)?;
-    let n = model.training.len();
-    let k = model.level.len();
+    let train_count = model.training.len();
+    let output_count = model.level.len();
     let train = unit.rows(model.training, "training point")?;
-    let b = model.coregionalisation;
-    if n == 0
-        || k == 0
-        || model.scale.len() != k
-        || model.lengths.len() != d
+    let coreg = model.coregionalisation;
+    if train_count == 0
+        || output_count == 0
+        || model.scale.len() != output_count
+        || model.lengths.len() != width
         || model.lengths.iter().any(|l| !(l.is_finite() && *l > 0.0))
-        || b.len() != k
-        || b.iter()
-            .any(|r| r.len() != k || r.iter().any(|v| !v.is_finite()))
-        || model.alpha.len() != n * k
+        || coreg.len() != output_count
+        || coreg
+            .iter()
+            .any(|row| row.len() != output_count || row.iter().any(|v| !v.is_finite()))
+        || model.alpha.len() != train_count * output_count
         || model
             .alpha
             .iter()
@@ -57,11 +59,11 @@ pub fn predict(
             .any(|v| !v.is_finite())
     {
         return Err(failed(format!(
-            "supply an ICM state of one fit: {d} positive lengths, B (k, k), alpha (n k), level and scale (k)"
+            "supply an ICM state of one fit: {width} positive lengths, B (k, k), alpha (n k), level and scale (k)"
         )));
     }
     let lower = if variance {
-        square(model.lower, n * k, "the ICM")?
+        square(model.lower, train_count * output_count, "the ICM")?
     } else {
         Vec::new()
     };
@@ -69,43 +71,55 @@ pub fn predict(
     let mut means = Vec::with_capacity(points.len());
     let mut variances = variance.then(|| Vec::with_capacity(points.len()));
     let mut gradients = gradient.then(|| Vec::with_capacity(points.len()));
-    let mut slope = vec![0.0; d];
-    for (i, q) in queries.iter().enumerate() {
-        let mut r = Vec::with_capacity(n);
-        let mut dr = Vec::with_capacity(if gradient { n } else { 0 });
-        for t in &train {
-            r.push(rho.at(q, t, model.lengths, gradient.then_some(&mut slope[..])));
+    let mut slope = vec![0.0; width];
+    for (point_idx, query) in queries.iter().enumerate() {
+        let mut corr = Vec::with_capacity(train_count);
+        let mut dcorr = Vec::with_capacity(if gradient { train_count } else { 0 });
+        for training_row in &train {
+            corr.push(rho.at(
+                query,
+                training_row,
+                model.lengths,
+                gradient.then_some(&mut slope[..]),
+            ));
             if gradient {
-                dr.push(slope.clone());
+                dcorr.push(slope.clone());
             }
         }
-        // Per output c: r . alpha_c and dr . alpha_c, shared by every output a.
+        // Per output c: corr . alpha_c and dcorr . alpha_c, shared by every output a.
         let projected: Vec<f64> = model
             .alpha
-            .chunks(n)
-            .map(|a| r.iter().zip(a).map(|(x, y)| x * y).sum())
+            .chunks(train_count)
+            .map(|alpha_chunk| corr.iter().zip(alpha_chunk).map(|(x, y)| x * y).sum())
             .collect();
         let projected_slope: Vec<Vec<f64>> = model
             .alpha
-            .chunks(n)
-            .map(|a| {
-                let mut g = vec![0.0; d];
-                for (row, w) in dr.iter().zip(a) {
-                    g.iter_mut().zip(row).for_each(|(g, s)| *g += s * w);
+            .chunks(train_count)
+            .map(|alpha_chunk| {
+                let mut acc = vec![0.0; width];
+                for (row, weight) in dcorr.iter().zip(alpha_chunk) {
+                    for (slot, val) in acc.iter_mut().zip(row) {
+                        *slot += val * weight;
+                    }
                 }
-                g
+                acc
             })
             .collect();
-        let mut mean = Vec::with_capacity(k);
-        let mut var = Vec::with_capacity(k);
-        let mut grad = Vec::with_capacity(k);
-        for a in 0..k {
-            let m = model.level[a]
-                + model.scale[a] * b[a].iter().zip(&projected).map(|(x, y)| x * y).sum::<f64>();
-            let g: Vec<f64> = (0..d)
+        let mut mean = Vec::with_capacity(output_count);
+        let mut var = Vec::with_capacity(output_count);
+        let mut grad = Vec::with_capacity(output_count);
+        for out_idx in 0..output_count {
+            let out_mean = model.level[out_idx]
+                + model.scale[out_idx]
+                    * coreg[out_idx]
+                        .iter()
+                        .zip(&projected)
+                        .map(|(x, y)| x * y)
+                        .sum::<f64>();
+            let out_grad: Vec<f64> = (0..width)
                 .map(|j| {
-                    model.scale[a]
-                        * b[a]
+                    model.scale[out_idx]
+                        * coreg[out_idx]
                             .iter()
                             .zip(&projected_slope)
                             .map(|(x, s)| x * s[j])
@@ -113,20 +127,23 @@ pub fn predict(
                         / span[j]
                 })
                 .collect();
-            if !m.is_finite() || g.iter().any(|v| !v.is_finite()) {
+            if !out_mean.is_finite() || out_grad.iter().any(|v| !v.is_finite()) {
                 return Err(failed(format!(
-                    "point {i}: the ICM mean or gradient is not finite"
+                    "point {point_idx}: the ICM mean or gradient is not finite"
                 )));
             }
-            mean.push(m);
-            grad.push(g);
+            mean.push(out_mean);
+            grad.push(out_grad);
             if variance {
-                let cross: Vec<f64> = b[a]
+                let cross: Vec<f64> = coreg[out_idx]
                     .iter()
-                    .flat_map(|bac| r.iter().map(move |x| bac * x))
+                    .flat_map(|bac| corr.iter().map(move |x| bac * x))
                     .collect();
                 var.push(
-                    (b[a][a] - explained(&lower, n * k, &cross)?).max(0.0) * model.scale[a].powi(2),
+                    (coreg[out_idx][out_idx]
+                        - explained(&lower, train_count * output_count, &cross)?)
+                    .max(0.0)
+                        * model.scale[out_idx].powi(2),
                 );
             }
         }

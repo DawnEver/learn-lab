@@ -119,7 +119,11 @@ pub fn predict_gradient(
         tail,
         points,
     )?;
-    let slope = kernel_slope(kernel_name).expect("predict_mean admitted the kernel");
+    let slope = kernel_slope(kernel_name).ok_or_else(|| {
+        OperatorError::Failed(format!(
+            "radial basis kernel {kernel_name:?} is not declared"
+        ))
+    })?;
     let width = centers[0].len();
     let outputs = weights[0].len();
     let mut gradients =
@@ -213,7 +217,7 @@ mod tests {
             &[vec![0.0], vec![2.0]],
             &w,
             &[vec![0]],
-            &[vec![(y0 + y1) / 2.0]],
+            &[vec![f64::midpoint(y0, y1)]],
             &[vec![0.0], vec![1.0], vec![2.0]],
         )
         .unwrap();

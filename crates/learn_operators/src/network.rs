@@ -69,7 +69,9 @@ pub fn predict_mean(
                     }
                 }
                 if l < last {
-                    z.iter_mut().for_each(|v| *v = act(*v));
+                    for v in &mut z {
+                        *v = act(*v);
+                    }
                 }
                 a = z;
             }
@@ -106,8 +108,16 @@ pub fn predict_gradient(
     points: &[Vec<f64>],
 ) -> Result<Vec<Vec<Vec<f64>>>, OperatorError> {
     predict_mean(activation_name, weights, biases, points)?;
-    let act = activation(activation_name).expect("predict_mean admitted the activation");
-    let slope = activation_slope(activation_name).expect("declared with its activation");
+    let act = activation(activation_name).ok_or_else(|| {
+        OperatorError::Failed(format!(
+            "network activation {activation_name:?} is not declared"
+        ))
+    })?;
+    let slope = activation_slope(activation_name).ok_or_else(|| {
+        OperatorError::Failed(format!(
+            "network activation {activation_name:?} is not declared"
+        ))
+    })?;
     let width = weights[0].len();
     let last = weights.len() - 1;
     Ok(points
@@ -131,7 +141,9 @@ pub fn predict_gradient(
                     for (zj, nj) in z.iter_mut().zip(&mut next) {
                         *zj = act(*zj);
                         let s = slope(*zj);
-                        nj.iter_mut().for_each(|v| *v *= s);
+                        for v in nj.iter_mut() {
+                            *v *= s;
+                        }
                     }
                 }
                 a = z;

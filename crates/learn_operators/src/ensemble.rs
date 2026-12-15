@@ -43,8 +43,13 @@ pub fn combine(
     let mut mean: Vec<Vec<f64>> = first.iter().map(|r| vec![0.0; r.len()]).collect();
     let mut second = mean.clone();
     let mut grad: Vec<Vec<Vec<f64>>> = if gradient {
-        let g = members[0].gradient.as_ref().expect("checked");
-        g.iter()
+        let Some(first_grad) = members[0].gradient.as_ref() else {
+            return Err(failed(
+                "every member must give a gradient for the mixture to give one",
+            ));
+        };
+        first_grad
+            .iter()
             .map(|r| r.iter().map(|o| vec![0.0; o.len()]).collect())
             .collect()
     } else {

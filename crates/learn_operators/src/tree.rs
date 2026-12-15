@@ -134,13 +134,13 @@ mod tests {
 
     #[test]
     fn a_hand_built_depth_two_tree_routes_each_point_to_its_leaf() {
-        let (f, t, l, r, v) = depth_two();
+        let (feature, threshold, left, right, value) = depth_two();
         let tree = Tree {
-            feature: &f,
-            threshold: &t,
-            left: &l,
-            right: &r,
-            value: &v,
+            feature: &feature,
+            threshold: &threshold,
+            left: &left,
+            right: &right,
+            value: &value,
         };
         let points = [
             vec![0.1, 0.1],
@@ -155,15 +155,15 @@ mod tests {
 
     #[test]
     fn an_ensemble_averages_its_trees_and_spreads_their_means() {
-        let (f, t, l, r, v) = depth_two();
+        let (feature, threshold, left, right, value) = depth_two();
         let stump_value = [vec![5.0]];
         let trees = [
             Tree {
-                feature: &f,
-                threshold: &t,
-                left: &l,
-                right: &r,
-                value: &v,
+                feature: &feature,
+                threshold: &threshold,
+                left: &left,
+                right: &right,
+                value: &value,
             },
             Tree {
                 feature: &[-1],

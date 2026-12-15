@@ -306,10 +306,9 @@ mod tests {
         let points = [vec![2.0, -3.0], vec![0.0, 10.0]];
         let means = predict_mean(2, &[], &[], &intercept, &points).unwrap();
         assert_eq!(means, [intercept, intercept]);
-        assert!(
-            predict_mean(2, &[], &[], &intercept, &[])
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            predict_mean(2, &[], &[], &intercept, &[]).unwrap(),
+            Vec::<Vec<f64>>::new()
         );
     }
 

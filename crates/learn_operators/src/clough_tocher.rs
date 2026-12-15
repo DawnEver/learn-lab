@@ -79,8 +79,8 @@ pub fn delaunay_2d(nodes: &[[f64; 2]]) -> Result<Vec<[usize; 3]>, OperatorError>
     }
 
     // Super-triangle strictly enclosing all nodes with generous margin.
-    let cx = 0.5 * (min_x + max_x);
-    let cy = 0.5 * (min_y + max_y);
+    let cx = f64::midpoint(min_x, max_x);
+    let cy = f64::midpoint(min_y, max_y);
     let radius = 16.0 * span;
     let mut pts = nodes.to_vec();
     let s0 = n;
@@ -157,12 +157,12 @@ struct Surface<'a> {
     gradients: Vec<Vec<[f64; 2]>>,
 }
 
-/// `(b0, b1, b2)` of `x` in the triangle `(a, b, c)`.
-fn barycentric(p: [[f64; 2]; 3], x: [f64; 2]) -> [f64; 3] {
-    let [a, b, c] = p;
-    let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
-    let b1 = ((x[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (x[1] - a[1])) / det;
-    let b2 = ((b[0] - a[0]) * (x[1] - a[1]) - (x[0] - a[0]) * (b[1] - a[1])) / det;
+/// `(b0, b1, b2)` of `point` in the triangle `(v0, v1, v2)`.
+fn barycentric(corners: [[f64; 2]; 3], point: [f64; 2]) -> [f64; 3] {
+    let [v0, v1, v2] = corners;
+    let det = (v1[0] - v0[0]) * (v2[1] - v0[1]) - (v2[0] - v0[0]) * (v1[1] - v0[1]);
+    let b1 = ((point[0] - v0[0]) * (v2[1] - v0[1]) - (v2[0] - v0[0]) * (point[1] - v0[1])) / det;
+    let b2 = ((v1[0] - v0[0]) * (point[1] - v0[1]) - (point[0] - v0[0]) * (v1[1] - v0[1])) / det;
     [1.0 - b1 - b2, b1, b2]
 }
 

@@ -272,7 +272,7 @@ mod tests {
     /// Two training points at unit-box 0 and 1, squared exponential, amplitude 1, length 1, noise 0:
     /// C = [[1, q], [q, 1]], q = e^-1/2; the closed-form posterior at the training points is exact interpolation
     /// with zero variance, and at the midpoint mean = k.alpha, variance = 1 - k^T C^-1 k = 1 - 2 c^2 / (1 + q).
-    /// The gradient is d/dx [level + scale sum_n e^{-(u - t_n)^2/2} alpha_n] = -scale sum_n (u - t_n) k_n alpha_n / span.
+    /// The gradient is `d/dx [level + scale sum_n e^{-(u - t_n)^2/2} alpha_n] = -scale sum_n (u - t_n) k_n alpha_n / span`.
     #[test]
     fn a_two_point_process_matches_its_closed_form() {
         let q = (-0.5_f64).exp();

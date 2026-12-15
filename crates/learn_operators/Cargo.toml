@@ -1,0 +1,19 @@
+[package]
+name = "learn_operators"
+description = "Pure-Rust inference for fitted surrogate response models and exported ONNX field operators."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["onnx"]
+onnx = ["dep:tract-onnx"]
+
+[dependencies]
+numerics.workspace = true
+robust.workspace = true
+tract-onnx = { workspace = true, optional = true }

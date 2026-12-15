@@ -12,8 +12,11 @@ from tests.architecture._famconfig import DELTAS, REPO
 _ROOT: Final = Path(__file__).resolve().parents[2]
 _HINT: Final = 're-render: <venv python> -m dev_lab.dev.famfiles --deltas tests/architecture/_famconfig.py'
 
-#: The project-level files whose content is learn-lab's own, each with its reason: none beyond pyproject.toml.
-_OWNED_HERE: Final[dict[str, str]] = {}
+#: The project-level files whose content is learn-lab's own, each with its reason.
+_OWNED_HERE: Final[dict[str, str]] = {
+    'Cargo.toml': 'the Rust workspace for pure-Rust surrogate and ONNX operator inference',
+    'Cargo.lock': 'the Rust resolution, committed for reproducible operator builds',
+}
 
 
 def test_every_family_base_is_declared() -> None:

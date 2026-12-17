@@ -323,12 +323,27 @@ class PhysicsInformedField:
         features = getattr(provider, 'features', None)
         if features is not None:
             dim = int(features(rt.tensor(provider.domain.lower[None, :])).shape[1])
+        width = provider.latent if self.ansatz else provider.outputs
         net = initialized(
             init,
-            lambda: MLP(
-                [dim, *self.hidden, provider.latent if self.ansatz else provider.outputs], input_scale=self.input_scale
-            ),
+            lambda: MLP([dim, *self.hidden, width], input_scale=self.input_scale),
         ).to(rt.torch_device, rt.torch_dtype)
+        raw_scale_decl = getattr(provider, 'raw_scale', None)
+        scale_t: torch.Tensor | None = None
+        shift: torch.Tensor | None = None
+        eval_ansatz = ansatz
+        if raw_scale_decl is not None:
+            raw_scales = tuple(float(s) for s in raw_scale_decl)
+            if len(raw_scales) != width or any(not (0.0 < s <= 1.0) for s in raw_scales):
+                refuse(f'raw_scale needs {width} factors in (0, 1], got {raw_scales}')
+            if any(s != 1.0 for s in raw_scales):
+                scale_t = torch.as_tensor(raw_scales, dtype=rt.torch_dtype, device=rt.torch_device)
+                shift = torch.zeros(width, dtype=rt.torch_dtype, device=rt.torch_device, requires_grad=True)
+                eval_ansatz = (
+                    (lambda _x, raw: shift + scale_t * raw)
+                    if ansatz is None
+                    else (lambda x, raw: ansatz(x, shift + scale_t * raw))
+                )
         params = {
             name: torch.tensor(
                 float(value), dtype=rt.torch_dtype, device=rt.torch_device, requires_grad=name in identify
@@ -337,7 +352,7 @@ class PhysicsInformedField:
         }
 
         def field_at(x: torch.Tensor) -> torch.Tensor:
-            return _field(net, rt, provider.domain, ansatz, features, x)
+            return _field(net, rt, provider.domain, eval_ansatz, features, x)
 
         points = {name: p.detach().requires_grad_(True) for name, p in provider.collocation(rt).items()}
         data = [] if observations is None else [_observed(provider, rt, n, o) for n, o in observations.items()]
@@ -388,7 +403,8 @@ class PhysicsInformedField:
                 updates.append((step, dict(weights)))
             return sum(weights[name] * value for name, value in terms.items())
 
-        trainable = [*net.parameters(), *(params[name] for name in identify)]
+        extra = [shift] if shift is not None else []
+        trainable = [*net.parameters(), *extra, *(params[name] for name in identify)]
         history = minimize(
             trainable,
             loss,
@@ -397,6 +413,11 @@ class PhysicsInformedField:
             config=repr(self),
             data=_trained_on(points, data, params),
         )
+        if shift is not None and scale_t is not None:
+            with torch.no_grad():
+                last = net[-1]
+                last.weight.mul_(scale_t[:, None])
+                last.bias.mul_(scale_t).add_(shift)
         net.eval()
         return FittedField(
             net=net,

@@ -369,6 +369,56 @@ def test_a_harmonic_problem_refuses_ritz_and_an_undeclared_frequency():
         FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, conductivity=1.0),))
     with pytest.raises(Refused, match='angular_frequency'):
         FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, source=1j),))
+    # Real at both corners x = 0 and x = 1, complex in the interior: caught by interior probing at construction.
+    with pytest.raises(Refused, match='angular_frequency'):
+        FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, source=lambda x: np.exp(1j * np.pi * x[:, 0])),))
+    # Exact zero at every initial probe point (0, 0.25, 0.5, 0.75, 1), complex on quadrature/collocation points:
+    # refused at evaluation rather than silently dropping the imaginary part.
+    evasive = FieldProblem(
+        (
+            Region.box(
+                'a',
+                (0.0,),
+                (1.0,),
+                coefficient=1.0,
+                source=lambda x: 1j * x[:, 0] * (x[:, 0] - 0.25) * (x[:, 0] - 0.5) * (x[:, 0] - 0.75) * (x[:, 0] - 1.0),
+            ),
+        ),
+        _dirichlet_box_1d(1.0),
+    )
+    for method in ('collocation', 'ritz'):
+        with pytest.raises(Refused, match='angular_frequency'):
+            fit(
+                evasive,
+                method,
+                schedule=Schedule(adam_steps=1, lbfgs_steps=0),
+                points=GAUSS if method == 'ritz' else COLLOCATION_POINTS,
+                hidden=(4,),
+                runtime=CPU,
+            )
+
+
+def test_derived_natural_boundaries_are_named_on_problem_solution_and_collocation_residuals():
+    problem = FieldProblem(
+        (Region.box('duct', (0.0, 0.0), (1.0, 0.5), coefficient=1.0, reaction=1.0),),
+        (Trace('dirichlet', ((0.0, 0.0), (0.0, 0.5)), 1.0),),
+    )
+    assert len(problem.derived_natural_boundaries) == 3
+    assert all(name == 'duct' for name, _ in problem.derived_natural_boundaries)
+    trainer = FieldTrainer(
+        method='collocation',
+        ansatz='soft',
+        hidden=(4,),
+        schedule=Schedule(adam_steps=1, lbfgs_steps=0),
+        points=Points(rule='gauss', order=2, cells=1),
+        runtime=CPU,
+    )
+    provider = trainer.provider(problem)
+    pts = {n: p.requires_grad_(True) for n, p in provider.collocation(CPU).items()}
+    terms = provider.residuals(lambda x: (x**2).sum(dim=1, keepdim=True), pts, {})
+    assert {k for k in terms if k.startswith('natural:')} == {'natural:duct:0', 'natural:duct:1', 'natural:duct:2'}
+    solved = trainer.fit(problem)
+    assert solved.derived_natural_boundaries == problem.derived_natural_boundaries
 
 
 def test_the_eddy_slab_meets_its_closed_form_by_collocation():

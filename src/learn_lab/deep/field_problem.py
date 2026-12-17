@@ -279,7 +279,7 @@ class FieldProblem:
                 for r in self.regions
                 if r.conductivity
                 or (not callable(r.source) and r.source.imag)
-                or (callable(r.source) and np.any(r.source_at(np.array(r.vertices)).imag != 0.0))
+                or (callable(r.source) and np.any(r.source_at(_sample_region_points(r)).imag != 0.0))
             ]
             complex_ += [f'trace {i}' for i, t in enumerate(self.traces) if t.value.imag]
             if complex_:
@@ -332,6 +332,11 @@ class FieldProblem:
             for edge in region.edges():
                 found.extend((owner, _vertices(piece)) for piece in _uncovered_segments(edge, covered, tol))
         return tuple(found)
+
+    @property
+    def derived_natural_boundaries(self) -> tuple[tuple[str, tuple[tuple[float, ...], ...]], ...]:
+        """``(region name, segment)`` for every uncovered exterior wall closed by homogeneous natural Neumann."""
+        return tuple((self.regions[owner].name, segment) for owner, segment in self.natural_boundaries)
 
     def locate(self, x: np.ndarray) -> np.ndarray:
         """The index of the first region holding each row of *x* (its boundary included), ``-1`` where none does."""
@@ -617,7 +622,9 @@ def _normal_span(region: Region, segment: tuple[tuple[float, ...], ...]) -> floa
 
 def _sample_region_points(region: Region) -> np.ndarray:
     v = np.array(region.vertices)
-    return np.vstack([v, v.mean(axis=0, keepdims=True)])
+    centroid = v.mean(axis=0, keepdims=True)
+    interior = 0.5 * (v + centroid)
+    return np.vstack([v, centroid, interior])
 
 
 def _axis_box(vertices: np.ndarray, tol: float) -> tuple[np.ndarray, np.ndarray] | None:
@@ -745,6 +752,11 @@ class _Provider:
         if not callable(region.source):
             return self._values(region.source, x)[None, :]
         vals = region.source_at(numpy(x))
+        if self.parts == 1 and np.any(vals.imag != 0.0):
+            refuse(
+                f'{region.name!r} callable source returned a complex value on a stationary problem: '
+                'declare angular_frequency > 0'
+            )
         cols = [vals.real, vals.imag][: self.parts]
         return torch.as_tensor(np.column_stack(cols), dtype=x.dtype, device=x.device)
 
@@ -789,9 +801,9 @@ class _Provider:
             x, _ = self._segment(np.array(segment), p.interface, p, rng)
             out[f'interface:{a}|{b}'] = x
         if self.trainer.method == 'collocation':
-            for i, (_, segment) in enumerate(problem.natural_boundaries):
+            for i, (owner, segment) in enumerate(problem.natural_boundaries):
                 x, _ = self._segment(np.array(segment), p.boundary, p, rng)
-                out[f'natural:{i}'] = x
+                out[f'natural:{problem.regions[owner].name}:{i}'] = x
         return {name: runtime.tensor(array) for name, array in out.items()}
 
     def _interior(self, region: Region, p: Points, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -908,14 +920,15 @@ class _Provider:
                 normal = (q * n).sum(2)
                 terms[f'neumann:{i}'] = Term(self._residual(normal - self._values(trace.value, x)), flux_scale)
         for i, (owner, segment) in enumerate(problem.natural_boundaries):
-            x = points[f'natural:{i}']
-            n = torch.as_tensor(_normal(problem, np.array(segment), owner), dtype=x.dtype, device=x.device)
             reg = problem.regions[owner]
+            key = f'natural:{reg.name}:{i}'
+            x = points[key]
+            n = torch.as_tensor(_normal(problem, np.array(segment), owner), dtype=x.dtype, device=x.device)
             q = reg.coefficient * self._gradient(
                 self._parts(field(x), self.column(owner)), x
             ) + self._flux_offset_tensor(reg, x)
             normal = (q * n).sum(2)
-            terms[f'natural:{i}'] = Term(self._residual(normal), flux_scale)
+            terms[key] = Term(self._residual(normal), flux_scale)
         terms.update(self._essential(field, points, np.sqrt(self.trainer.penalty)))
         return terms
 
@@ -1030,6 +1043,11 @@ class SolvedField:
     ansatz: str
     columns: str
     history: list[float]
+
+    @property
+    def derived_natural_boundaries(self) -> tuple[tuple[str, tuple[tuple[float, ...], ...]], ...]:
+        """``(region name, segment)`` for every uncovered exterior wall closed by homogeneous natural Neumann."""
+        return self.problem.derived_natural_boundaries
 
     def _field(self) -> FittedField:
         form = _Ansatz(self.problem, self.ansatz, self.columns)

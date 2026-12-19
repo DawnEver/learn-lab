@@ -10,11 +10,30 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from dev_lab.dev.retirementclass import refusals
+from dev_lab.dev.retired import FAMILY, Row, row_defects
+
+#: The class rules of dev_lab.dev.retired (D625) judged over ``(replacement, decision, class)`` rows; the rows
+#: carry no date, so a fixed one stands in and only the class rules (and a missing class) can fail.
+_SINCE = '2026-12-10'
+
+
+def refusals(rows: Mapping[str, tuple[str, ...]]) -> list[str]:
+    found: list[str] = []
+    for spelling, entry in rows.items():
+        if len(entry) != 3:
+            found.append(f'{spelling!r}: unclassified -- a row is (replacement, decision, class)')
+            continue
+        new, why, cls = entry
+        row = Row(
+            'public-name', spelling, cls, _SINCE, FAMILY, door=new, new=new if cls == 'renamed' else '', ruling=why
+        )
+        found += [f'{spelling!r}: {defect}' for defect in row_defects(row)]
+    return found
+
 
 _ROOT = Path(__file__).resolve().parents[2]
 
-#: old spelling -> (what replaced it, the decision that retired it, its class -- dev_lab.dev.retirementclass).
+#: old spelling -> (what replaced it, the decision that retired it, its class -- dev_lab.dev.retired).
 _AT = '2026-11-08, the artifact contract: a persisted module records the arguments it was built with'
 _TUNE = '2026-11-08, user ruling: learn-lab states what is tuned; optimi-lab owns the search'
 _DOMAIN = '2026-11-17, the domain boundary: learn-lab is generic; a domain law moves to its domain library'

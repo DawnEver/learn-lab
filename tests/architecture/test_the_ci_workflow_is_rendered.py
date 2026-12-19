@@ -21,7 +21,7 @@ def test_the_repo_runs_the_family_pr_lifecycle() -> None:
         'ci.yml',
         'continue.yml',
         'merge-tick.yml',
-        'relock.yml',
+        # relock.yml retired (dev-lab roles, user ruling 2026-12-09): ONE relock producer, the ops host relocks.
     }
 
 

@@ -70,6 +70,10 @@ _MECHANISMS: Final = {
     # installs.
     'STACKED-ON-DECLARED': (TestPath('pyproject.toml'),),
     'PUSH-WAITS-FOR-ITS-LAND': (TestPath('pyproject.toml'), _HOOKS),
+    # Adopted 2026-12-19 with the dev-lab e3ff99b0 relock: the integration tip tracks this Cargo workspace, so the
+    # forge's merge decision (dev_lab.dev.forgetipred), run by the rendered merge tick, holds every PR while its
+    # `tests/cargo` is not PASS.
+    'TIP-RED-STOPS-MERGES': (TestPath('Cargo.toml'), TestPath('.github/workflows/merge-tick.yml')),
     # HOOKS-LIVE-OR-LOUD is the rendered deny engine and launcher saying so themselves behind the tracked
     # `.claude/settings.json`; the agent-guard test pins that wiring live.
     'HOOKS-LIVE-OR-LOUD': (
@@ -185,6 +189,11 @@ _ABSENT: Final = frozenset({
     # 2026-12-07 toolchain relock: the task ledger and backlog (TASK.md, `task next`/`rulings`/`backlog`, the
     # taskbacklog Stop row) are seat-side; no tracked mechanism of this tree carries them yet.
     'ASSIGN-BY-MODULE', 'CHECK-RULINGS-BEFORE-ASKING', 'NEVER-STOP', 'PROPOSED-BEFORE-COMMIT', 'WORK-FROM-THE-QUEUE',
+    # 2026-12-19 dev-lab e3ff99b0 relock, each with no subject in this tree: no session channel is declared here
+    # (CHANNEL-IS-THE-USER is the session bridge's), no host file and no TASK.md allocate anything here
+    # (CONFIG-IS-ACCESS-TASK-IS-ALLOCATION), and the build backend is setuptools, not maturin -- the crates build
+    # no Python wheel (NATIVE-WHEELS-DECLARED).
+    'CHANNEL-IS-THE-USER', 'CONFIG-IS-ACCESS-TASK-IS-ALLOCATION', 'NATIVE-WHEELS-DECLARED',
 })  # fmt: skip
 
 #: The size of the absent set at founding (2026-11-07); lowering it is the only legal edit.
@@ -193,7 +202,9 @@ _ABSENT: Final = frozenset({
 #: 57 -> 63 on 2026-12-04: the placement-kit relock added the six host and forge rules above (#80).
 #: 63 -> 68 on 2026-12-07 (toolchain D154, user ruling): the toolchain relock brought eight rules; three are
 #: adopted above (HOOKS-LIVE-OR-LOUD, PUSH-WAITS-FOR-ITS-LAND, STACKED-ON-DECLARED) and five stay absent.
-_ABSENT_CEILING: Final = 68
+#: 68 -> 71 on 2026-12-19: the dev-lab e3ff99b0 relock brought four rules; TIP-RED-STOPS-MERGES is adopted above
+#: (this tip tracks a Cargo workspace) and three with no subject here stay absent with their reasons.
+_ABSENT_CEILING: Final = 71
 
 
 def test_every_rule_is_enforced_or_declared_absent() -> None:

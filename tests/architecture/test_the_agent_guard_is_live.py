@@ -42,6 +42,7 @@ _SHIPPED: Final = frozenset({
     'HPC-THROUGH-THE-DOOR',  # gained 2026-11-07 with dev-lab 83c4f29
     'LEDGER-WRITES-THROUGH-ITS-DOOR',  # gained 2026-11-26 with the adopt-dev-lab-learn relock
     'MACHINE-FILE-IS-RENDERED',  # gained 2026-11-22 with the dev-lab e8646709 relock
+    'MAIN-CHECKOUT-STAYS-ON-INTEGRATION',  # gained 2026-12-19 with the dev-lab e3ff99b0 relock
     'MAIN-ONLY-DOOR',  # gained 2026-11-22 with the dev-lab 48085510 relock
     'NO-BACKUP-COPIES',  # gained 2026-11-26 with the adopt-dev-lab-learn relock
     'OUTPUT-HOLDS-NO-CODE',  # gained 2026-11-22 with the dev-lab e8646709 relock
@@ -53,6 +54,7 @@ _SHIPPED: Final = frozenset({
     'RECURSIVE-GREP',
     'REMOTE-WRITE-THROUGH-A-DOOR',  # gained 2026-11-08 with the dev-lab relock
     'REPORTS-LIVE-IN-MEMORY',
+    'SESSION-WORKTREE-CAP',  # gained 2026-12-19 with the dev-lab e3ff99b0 relock
     'SLEEP-POLL',  # gained with the 865e22da relock
     'STATUS-VIA-DOORS',
     'SUBAGENT-NO-PUSH',
@@ -85,10 +87,6 @@ def test_every_rule_is_accounted_for_and_every_remedy_exists() -> None:
     agentguard.assert_every_rule_is_accounted_for(root=_ROOT, adoption=ADOPTION)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason='dev-lab-owned refusal texts exceed the budget (CI-CRON-NEEDS-CONSENT, USER-FROZEN-FILES line 2 > 320)',
-)
 def test_every_refusal_fits_the_progressive_budget() -> None:
     injectedtext.assert_refusals_fit(DENY_RULES, ADOPTION.remedies)
 

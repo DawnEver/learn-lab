@@ -241,8 +241,8 @@ nvtx = [
 
 [[package]]
 name = "dev-lab"
-version = "0.0.1.dev8404+gb316813a4"
-source = { git = "https://github.com/DawnEver/dev-lab.git#b316813a47da2fb01c07cd290cec498c7a589f20" }
+version = "0.0.1.dev8422+g61fef8844"
+source = { git = "https://github.com/DawnEver/dev-lab.git#61fef8844bbadb2736a806cc4d4dbf4922b89cb5" }
 dependencies = [
     { name = "cryptography" },
     { name = "lab-commons", extra = ["io", "paths", "structured", "units"] },

@@ -241,8 +241,8 @@ nvtx = [
 
 [[package]]
 name = "dev-lab"
-version = "0.0.1.dev8607+gf94a2b367"
-source = { git = "https://github.com/DawnEver/dev-lab.git#f94a2b3672e04582cc867dca3bc24a910a663df1" }
+version = "0.0.1.dev8623+g4b2df8084"
+source = { git = "https://github.com/DawnEver/dev-lab.git#4b2df808470f54affb59e342d906612f91f5bd8c" }
 dependencies = [
     { name = "cryptography" },
     { name = "lab-commons", extra = ["io", "paths", "structured", "units"] },
@@ -431,8 +431,8 @@ wheels = [
 
 [[package]]
 name = "lab-commons"
-version = "0.3.1.dev2160+g7d1304939"
-source = { git = "https://github.com/DawnEver/lab-commons.git#7d1304939310149de1bc6db0635fe120f445b3d3" }
+version = "0.3.1.dev2162+gd18902acb"
+source = { git = "https://github.com/DawnEver/lab-commons.git#d18902acbdec5d86c4db647259060df092e2a825" }
 
 [package.optional-dependencies]
 io = [

@@ -13,8 +13,10 @@ import pytest
 import torch
 
 from learn_lab import artifact
+from learn_lab.deep import physics
 from learn_lab.deep.field_problem import FieldProblem, FieldTrainer, Points, Region, Trace, fit
 from learn_lab.deep.fit import Schedule
+from learn_lab.deep.networks import MLP
 from learn_lab.deep.physics import Energy
 from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.errors import Refused
@@ -589,3 +591,62 @@ def test_artifact_round_trips_flux_offset_and_reaction_and_refuses_callable_sour
     callable_solved = trainer.fit(callable_problem)
     with pytest.raises(Refused):
         artifact.save(callable_solved, tmp_path / 'callable', declaration=trainer, data_identity='sha256:test')
+
+
+# -- the output layer solved exactly ------------------------------------------------------------------------------------
+
+FE, CU, HEIGHT, CURRENT = NU0 / 1000.0, NU0, 8e-3, 1e6
+
+
+def iron_backed_conductor() -> FieldProblem:
+    """A conductor between two iron layers (1:1000), its two side walls undeclared."""
+    layers = [('lower', FE, 0.0), ('conductor', CU, CURRENT), ('upper', FE, 0.0)]
+    width = 3 * HEIGHT
+    return FieldProblem(
+        tuple(
+            Region.box(name, (0.0, i * HEIGHT), (width, (i + 1) * HEIGHT), coefficient=k, source=f)
+            for i, (name, k, f) in enumerate(layers)
+        ),
+        tuple(Trace('dirichlet', ((0.0, y), (width, y)), 0.0) for y in (0.0, width)),
+    )
+
+
+def iron_backed_conductor_truth(y: np.ndarray) -> np.ndarray:
+    face = CURRENT * HEIGHT / 2 / FE * HEIGHT
+    inside = face + CURRENT / (2 * CU) * (y - HEIGHT) * (2 * HEIGHT - y)
+    return np.where(y < HEIGHT, face * y / HEIGHT, np.where(y > 2 * HEIGHT, face * (3 * HEIGHT - y) / HEIGHT, inside))
+
+
+@pytest.mark.parametrize('method', ['collocation', 'ritz'])
+def test_the_output_layer_solved_exactly_meets_a_strong_coefficient_jump_in_seconds(method):
+    # By descent alone the Ritz fit was 1 percent off after 5000 L-BFGS steps (22 minutes, measured 2026-12-23).
+    solved = fit(
+        iron_backed_conductor(),
+        method,
+        ansatz='soft',
+        penalty=1e6,
+        schedule=Schedule(adam_steps=50),
+        points=Points(rule='gauss', order=8, cells=2),
+        output_layer='direct',
+        hidden=(64, 64),
+        runtime=CPU,
+    )
+    y = np.linspace(0.0, 3 * HEIGHT, 49)
+    truth = iron_backed_conductor_truth(y)
+    predicted = solved.predict(np.column_stack([np.full_like(y, 1.5 * HEIGHT), y]))
+    assert np.max(np.abs(predicted - truth)) < 1e-3 * np.max(truth)
+    assert len(solved.history) == 51, 'one loss per step, then the solve'
+    assert solved.history[-1] <= solved.history[-2]
+
+
+def test_the_output_layer_is_fitted_by_descent_unless_asked_and_an_undeclared_way_is_refused():
+    assert FieldTrainer().output_layer == 'descent'
+    with pytest.raises(Refused, match='an output layer is fitted by one of'):
+        fit(poisson_1d(), 'ritz', output_layer='exact', points=GAUSS, runtime=CPU)
+
+
+def test_a_loss_that_is_not_quadratic_in_the_output_layer_is_refused_with_its_door():
+    net = MLP([1, 4, 1]).to(torch.float64)
+    x = torch.linspace(-1.0, 1.0, 9, dtype=torch.float64)[:, None]
+    with pytest.raises(Refused, match="output_layer='descent' for a nonlinear problem"):
+        physics._solve_output_layer(net, lambda _index: ((net(x) ** 3 - 1.0) ** 2).mean())

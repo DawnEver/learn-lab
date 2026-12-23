@@ -978,8 +978,9 @@ def _flux_offset(problem: FieldProblem, name: str) -> tuple[float, ...]:
 @dataclass(frozen=True, slots=True)
 class FieldTrainer:
     """How a :class:`FieldProblem` is fitted: ``method``, ``ansatz`` (``penalty`` weighs a soft one's essential
-    conditions), ``columns``, the network's ``hidden`` widths, the :class:`~learn_lab.deep.fit.Schedule`, the
-    :class:`Points` and the :class:`~learn_lab.deep.runtime.Runtime` (its seed is the fit's).
+    conditions), ``columns``, the network's ``hidden`` widths, the :class:`~learn_lab.deep.fit.Schedule`,
+    ``output_layer`` (``'direct'`` ends the schedule by solving the output layer exactly), the :class:`Points` and the
+    :class:`~learn_lab.deep.runtime.Runtime` (its seed is the fit's).
     """
 
     method: str = 'ritz'
@@ -988,6 +989,7 @@ class FieldTrainer:
     columns: str = 'per_region'
     hidden: tuple[int, ...] = (32, 32, 32)
     schedule: Schedule = field(default_factory=lambda: SCHEDULE)
+    output_layer: str = 'descent'
     points: Points = field(default_factory=Points)
     runtime: Runtime = field(default_factory=Runtime)
 
@@ -1020,7 +1022,13 @@ class FieldTrainer:
         if self.method == 'ritz':
             ritz = Ritz(penalty=self.penalty, every=p.every if p.resample == 'redraw' else 0)
         trainer = PhysicsInformedField(
-            hidden=self.hidden, schedule=self.schedule, runtime=self.runtime, resample=resample, ritz=ritz, ansatz=True
+            hidden=self.hidden,
+            schedule=self.schedule,
+            runtime=self.runtime,
+            resample=resample,
+            ritz=ritz,
+            ansatz=True,
+            output_layer=self.output_layer,
         )
         fitted = trainer.fit(provider)
         return SolvedField(
@@ -1089,6 +1097,7 @@ def fit(
     penalty: float = 100.0,
     columns: str = 'per_region',
     hidden: Sequence[int] = (32, 32, 32),
+    output_layer: str = 'descent',
     runtime: Runtime | None = None,
 ) -> SolvedField:
     """Fit *problem* by *method* (``'collocation'`` | ``'ritz'``): :class:`FieldTrainer` with these options, its
@@ -1102,6 +1111,7 @@ def fit(
         columns=columns,
         hidden=tuple(hidden),
         schedule=schedule or SCHEDULE,
+        output_layer=output_layer,
         points=points or Points(),
         runtime=Runtime(device=base.device, dtype=base.dtype, seed=seed),
     )

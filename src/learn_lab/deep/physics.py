@@ -102,6 +102,13 @@ __all__ = [
     'derivative',
 ]
 
+#: How the output layer is fitted: with the others by the schedule, or solved exactly once the schedule ends.
+OUTPUT_LAYERS = ('descent', 'direct')
+#: Below this share of the largest eigenvalue a direction of the output layer is round-off in double precision.
+OUTPUT_LAYER_CUT = 1e-14
+#: How far the solved loss may lie from the quadratic's prediction, a share of the larger loss.
+OUTPUT_LAYER_MISS = 1e-6
+
 Field = Callable[[torch.Tensor], torch.Tensor]
 Ansatz = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]  # (x, raw net columns) -> field
 Features = Callable[[torch.Tensor], torch.Tensor]  # (n, dim) coordinates -> (n, m) net input
@@ -279,6 +286,40 @@ def _field(
     return raw if ansatz is None else ansatz(x, raw)
 
 
+def _solve_output_layer(net: MLP, loss: Callable[[None], torch.Tensor]) -> float:
+    """Set the output layer of *net* to the minimizer of *loss* over it, every other weight fixed; return the loss there.
+
+    A linear problem's squared residuals and its Ritz energy are quadratic in the output layer, so one Newton step on
+    their exact Hessian is the minimizer. The Hessian is scaled to a unit diagonal, and its directions below
+    :data:`OUTPUT_LAYER_CUT` of the largest eigenvalue (features the sampled points cannot tell apart) keep their
+    weights. A loss that does not land on the quadratic's own prediction is refused.
+    """
+    head = list(net[-1].parameters())
+    value = loss(None)
+    gradient = torch.cat([d.flatten() for d in torch.autograd.grad(value, head, create_graph=True)])
+    rows = [torch.autograd.grad(g, head, retain_graph=True) for g in gradient]
+    hessian = torch.stack([torch.cat([d.flatten() for d in row]) for row in rows]).detach()
+    gradient, start = gradient.detach(), float(value.detach())
+    diagonal = hessian.diagonal()
+    scale = torch.where(diagonal > 0, diagonal, torch.ones_like(diagonal)).rsqrt()
+    eigenvalues, vectors = torch.linalg.eigh((hessian + hessian.T) / 2 * scale[:, None] * scale[None, :])
+    kept = eigenvalues > OUTPUT_LAYER_CUT * eigenvalues.max()
+    along = vectors[:, kept].T @ (gradient * scale)
+    step = -(vectors[:, kept] @ (along / eigenvalues[kept])) * scale
+    with torch.no_grad():
+        for p, d in zip(head, step.split([p.numel() for p in head]), strict=True):
+            p.add_(d.view_as(p))
+    drop = float((along**2 / eigenvalues[kept]).sum()) / 2
+    end = float(loss(None).detach())
+    if not abs(start - drop - end) <= OUTPUT_LAYER_MISS * max(abs(start), abs(end)):
+        refuse(
+            f"output_layer='direct' solves an objective quadratic in the output layer; this one went from {start:.6g} "
+            f"to {end:.6g} where the quadratic predicts {start - drop:.6g}: use output_layer='descent' for a nonlinear "
+            'problem'
+        )
+    return end
+
+
 @dataclass(frozen=True, slots=True)
 class PhysicsInformedField:
     hidden: Sequence[int] = (32, 32, 32)
@@ -290,6 +331,11 @@ class PhysicsInformedField:
     input_scale: bool = False  # a learned per-coordinate input factor (networks.InputScale) before the first layer
     ritz: Ritz | None = None  # minimize the provider's energy (deep Ritz) instead of its squared residuals
     ansatz: bool = False  # the field is provider.ansatz(x, net(x)): essential conditions hard, not penalized
+    output_layer: str = 'descent'  # 'direct': the schedule, then the output layer solved exactly (a linear problem)
+
+    def __post_init__(self) -> None:
+        if self.output_layer not in OUTPUT_LAYERS:
+            refuse(f'an output layer is fitted by one of {OUTPUT_LAYERS}, got {self.output_layer!r}')
 
     def fit(
         self,
@@ -413,6 +459,8 @@ class PhysicsInformedField:
             config=repr(self),
             data=_trained_on(points, data, params),
         )
+        if self.output_layer == 'direct':
+            history.append(_solve_output_layer(net, loss))
         if shift is not None and scale_t is not None:
             with torch.no_grad():
                 last = net[-1]

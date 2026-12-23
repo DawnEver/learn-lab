@@ -1,20 +1,27 @@
-"""A DECLARED stationary scalar field problem, fitted by collocation (PINN) or energy minimization (deep Ritz).
+"""A DECLARED stationary or time-harmonic scalar field problem, fitted by collocation (PINN) or energy minimization (deep Ritz).
 
 ``fit(problem, method, *, ansatz, schedule, points, seed) -> SolvedField`` is the one entry. The problem is data: a
 :class:`FieldProblem` of :class:`Region` s (an interval in 1-D, a simple polygon in 2-D, SI meters) each carrying a
-constant ``coefficient`` ``k`` (a reluctivity, a conductivity) and ``source`` ``f`` (a current density, a heat
-source), and :class:`Trace` s on boundary segments -- ``dirichlet`` (``u = value``) or ``neumann``
-(``k du/dn = value``, ``n`` outward) -- for ``-div(k grad u) = f`` in every region. Interfaces are DERIVED: wherever
-two regions share an edge (a shared end in 1-D), one interface carries continuity of ``u`` and of the normal flux.
+constant ``coefficient`` ``k`` (a reluctivity, a conductivity, an inverse density), ``source`` ``f`` (a current
+density, a heat source -- a constant scalar or a callable ``f(x)`` evaluated at the interior points), optional
+constitutive ``flux_offset`` ``q_0`` in ``q = k grad u + q_0`` (e.g. permanent-magnet remanence ``(nu B_ry, -nu B_rx)``
+in 2-D magnetostatics) and scalar ``reaction`` ``r`` in ``-div(k grad u + q_0) + (r + j omega sigma) u = f`` (e.g.
+``r > 0`` screening or ``r = -omega^2 / (rho c^2) < 0`` acoustic Helmholtz), and :class:`Trace` s on boundary
+segments -- ``dirichlet`` (``u = value``) or ``neumann`` (``(k grad u + q_0) . n = value``, ``n`` outward). Interfaces
+and undeclared exterior natural boundaries are DERIVED: wherever two regions share an edge (a shared end in 1-D), one
+interface carries continuity of ``u`` and of the normal flux ``(k grad u + q_0) . n``; wherever an exterior region edge
+is covered by neither an interface nor a declared trace, collocation enforces homogeneous natural Neumann
+``(k grad u + q_0) . n = 0``.
 
 The problem compiles to a :class:`~learn_lab.deep.physics.ResidualProvider` (:meth:`FieldTrainer.provider`) and
 trains in :meth:`PhysicsInformedField.fit <learn_lab.deep.physics.PhysicsInformedField.fit>` -- the ONE training
 loop; this module owns only the declaration and its physics. Its options, each kept selectable:
 
-- ``method``: ``'collocation'`` squares the strong-form residual per region, the interface flux jump, the Neumann
-  residual and (soft) the Dirichlet and continuity mismatches; ``'ritz'`` minimizes
-  ``sum_r int (k/2 |grad u|^2 - f u) - int_N h u`` -- interface flux and Neumann conditions are its stationarity and
-  never stated (:func:`test_the_ritz_first_variation_equals_the_weak_residual` checks the first variation);
+- ``method``: ``'collocation'`` squares the strong-form residual per region, the interface flux jump, the declared and
+  natural Neumann residuals and (soft) the Dirichlet and continuity mismatches; ``'ritz'`` minimizes
+  ``sum_r int (k/2 |grad u|^2 + q_0 . grad u + r/2 u^2 - f u) - int_N h u`` -- interface flux and Neumann conditions
+  are its stationarity and never stated (:func:`test_the_ritz_first_variation_equals_the_weak_residual` checks the
+  first variation; ``reaction < 0`` is refused because an indefinite quadratic energy has no minimum);
 - ``ansatz``: ``'soft'`` penalizes the essential conditions with the declared ``penalty`` (a dimensionless weight);
   ``'hard'`` builds them in: ``u_r = g + d (N_0 + psi N_r)`` -- ``d`` the product of the Dirichlet segments'
   approximate distances (Sukumar & Srivastava 2022), ``g`` their transfinite lift, ``psi_r`` the product of the
@@ -24,18 +31,18 @@ loop; this module owns only the declaration and its physics. Its options, each k
   column -- a Ritz fit then carries the jump weakly; a collocation fit cannot (its strong form has no flux
   condition a smooth column could meet), so it is refused there when any coefficient jumps;
 - :class:`Points`: per-region counts, ``'random'`` draws or a ``'gauss'`` rule (numerics-lab's Gauss-Legendre on an
-  interval, its ear-clipped simplex rule on a polygon -- every interface a cell boundary, so a Ritz energy is exact
-  to the rule's order and an L-BFGS polish is sound), and the resampling policy (``'redraw'`` the Ritz Monte Carlo
-  draw, ``'rar'`` residual-based refinement of the collocation interiors).
+  interval or axis-aligned 2-D box, its ear-clipped simplex rule on a general polygon -- every interface a cell
+  boundary, so a Ritz energy is exact to the rule's order and an L-BFGS polish is sound), and the resampling policy
+  (``'redraw'`` the Ritz Monte Carlo draw, ``'rar'`` residual-based refinement of the collocation interiors).
 
 Every term is dimensionless in its own unit: with ``L`` the domain's largest span and ``U`` the field scale (the
-largest of ``|g|``, ``|f| L^2 / k_ref`` and ``|h| L / k_ref``, ``k_ref`` the measure-weighted harmonic mean of the
-coefficients -- the series coefficient of a stack: a field is as large as its most resistive path makes it; with
-``k_max`` the layered actuator's field was 40 U and collocation stalled at p95 0.999), a region's residual scale is
-``min(k_r, k_ref) U / L^2`` (``k_r U / L^2`` alone made a high-k region's source invisible: measured, the coil's
-whole current density was 1/600 of its scale), a flux's ``k_ref U / L``, a trace's or continuity's ``U``, the energy's ``k_ref U^2 L^(dim - 2)``;
-the network's raw
-columns are in units of ``U``.
+largest of ``|g|``, ``|f| measure_r L^(2 - dim) / (4 k_ref + (|r| + sigma_r omega) L^2)``,
+``||q_0|| w_r / (2 max(k_r, k_ref))`` and ``|h| L / (2 k_ref)``, ``k_ref`` the measure-weighted harmonic mean of the
+coefficients -- the series coefficient of a stack), a region's residual scale is
+``max(4 min(k_r, k_ref) / L^2, |r| + sigma_r omega) U``, a flux's ``2 k_ref U / L``, a Dirichlet trace's or
+continuity's ``U``, the energy's ``k_ref U^2 L^(dim - 2)``; under a soft per-region ansatz each column decouples an
+``O(U)`` level shift from its ``O(min(1, pde_scale L^2 / (4 k_r U)) U)`` spatial variation (folded into the final linear
+layer after training) and subtracts its open-circuit constitutive ramp ``(q_0 / k_r) . (x - x_r)``.
 
 KNOWN LIMIT: collocation under the HARD ansatz does not converge on the layered actuator (four layers, reluctivity
 1:1000): it stalls at loss 3e-2 on a near-zero field, p95 ~1.0 of peak (2000 Adam + 300 L-BFGS, 49 s), while the soft
@@ -95,31 +102,44 @@ def _vertices(points: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...
 @dataclass(frozen=True, slots=True)
 class Region:
     """One material region: ``vertices`` -- an interval ``((a,), (b,))`` in 1-D, a simple polygon in 2-D, meters --
-    its constant ``coefficient`` ``k > 0``, ``source`` ``f`` (complex in a time-harmonic problem) and
-    ``conductivity`` ``sigma >= 0`` (the ``j omega sigma u`` term; 0 in a stationary problem), each in the problem's
-    own units.
+    its constant ``coefficient`` ``k > 0``, ``source`` ``f`` (complex in a time-harmonic problem, or a callable
+    ``f(x) -> (n,)`` evaluated on interior coordinates), ``conductivity`` ``sigma >= 0`` (the ``j omega sigma u``
+    term; 0 in a stationary problem), ``flux_offset`` ``q_0`` in ``q = k grad u + q_0`` (empty ``()`` or ``dim``
+    floats), and real ``reaction`` ``r`` in ``+ r u`` (0 by default), each in the problem's own units.
     """
 
     name: str
     vertices: tuple[tuple[float, ...], ...]
     coefficient: float
-    source: complex = 0.0
+    source: complex | Callable[[np.ndarray], np.ndarray] = 0.0
     conductivity: float = 0.0
+    flux_offset: tuple[float, ...] = ()
+    reaction: float = 0.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'vertices', _vertices(self.vertices))
         object.__setattr__(self, 'coefficient', float(self.coefficient))
-        object.__setattr__(self, 'source', complex(self.source))
+        if not callable(self.source):
+            object.__setattr__(self, 'source', complex(self.source))
         object.__setattr__(self, 'conductivity', float(self.conductivity))
+        object.__setattr__(self, 'reaction', float(self.reaction))
         if not (np.isfinite(self.coefficient) and self.coefficient > 0):
             refuse(f'region {self.name!r}: a coefficient is finite and > 0, got {self.coefficient}')
-        if not np.isfinite(self.source):
+        if not callable(self.source) and not np.isfinite(self.source):
             refuse(f'region {self.name!r}: a source is finite, got {self.source}')
         if not (np.isfinite(self.conductivity) and self.conductivity >= 0):
             refuse(f'region {self.name!r}: a conductivity is finite and >= 0, got {self.conductivity}')
+        if not np.isfinite(self.reaction):
+            refuse(f'region {self.name!r}: a reaction coefficient is finite, got {self.reaction}')
         dims = {len(p) for p in self.vertices}
         if len(dims) != 1 or dims.pop() not in (1, 2):
             refuse(f'region {self.name!r}: vertices are all 1-D or all 2-D points, got {self.vertices}')
+        offset = tuple(float(c) for c in self.flux_offset) if self.flux_offset else (0.0,) * self.dim
+        if len(offset) != self.dim or not all(np.isfinite(c) for c in offset):
+            refuse(
+                f'region {self.name!r}: flux_offset has {self.dim} finite components (or () for zero), got {self.flux_offset}'
+            )
+        object.__setattr__(self, 'flux_offset', offset)
         if self.dim == 1 and not (len(self.vertices) == 2 and self.vertices[0][0] < self.vertices[1][0]):
             refuse(f'region {self.name!r}: a 1-D region is an interval ((a,), (b,)) with a < b, got {self.vertices}')
         if self.dim == 2 and (len(self.vertices) < 3 or not abs(_area(np.array(self.vertices))) > 0):
@@ -133,14 +153,45 @@ class Region:
         upper: Sequence[float],
         *,
         coefficient: float,
-        source: complex = 0.0,
+        source: complex | Callable[[np.ndarray], np.ndarray] = 0.0,
         conductivity: float = 0.0,
+        flux_offset: Sequence[float] = (),
+        reaction: float = 0.0,
     ):
         """The axis-aligned box ``lower <= x <= upper`` (1-D or 2-D) as a region."""
         if len(lower) == 1:
-            return cls(name, ((lower[0],), (upper[0],)), coefficient, source, conductivity)
+            return cls(
+                name,
+                ((lower[0],), (upper[0],)),
+                coefficient,
+                source,
+                conductivity,
+                tuple(flux_offset),
+                reaction,
+            )
         (x0, y0), (x1, y1) = lower, upper
-        return cls(name, ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), coefficient, source, conductivity)
+        return cls(
+            name,
+            ((x0, y0), (x1, y0), (x1, y1), (x0, y1)),
+            coefficient,
+            source,
+            conductivity,
+            tuple(flux_offset),
+            reaction,
+        )
+
+    def source_at(self, x: np.ndarray) -> np.ndarray:
+        """Evaluate ``source`` at ``(n, dim)`` coordinates, returning a finite ``(n,)`` complex array."""
+        if not callable(self.source):
+            return np.full(len(x), self.source, dtype=np.complex128)
+        values = np.asarray(self.source(x), dtype=np.complex128)
+        if values.shape == (len(x), 1):
+            values = values[:, 0]
+        if values.shape != (len(x),) or not np.all(np.isfinite(values)):
+            refuse(
+                f'region {self.name!r}: callable source must return {len(x)} finite values, got shape {values.shape}'
+            )
+        return values
 
     @property
     def dim(self) -> int:
@@ -223,7 +274,13 @@ class FieldProblem:
             if (self.locate(np.array(trace.segment)) < 0).any():
                 refuse(f'trace {i} ({trace.segment}) lies on no region; a trace sits on a region boundary')
         if not self.harmonic:
-            complex_ = [r.name for r in self.regions if r.source.imag or r.conductivity]
+            complex_ = [
+                r.name
+                for r in self.regions
+                if r.conductivity
+                or (not callable(r.source) and r.source.imag)
+                or (callable(r.source) and np.any(r.source_at(_sample_region_points(r)).imag != 0.0))
+            ]
             complex_ += [f'trace {i}' for i, t in enumerate(self.traces) if t.value.imag]
             if complex_:
                 refuse(
@@ -264,6 +321,23 @@ class FieldProblem:
                             found.append((a.name, b.name, _vertices(shared)))
         return tuple(found)
 
+    @property
+    def natural_boundaries(self) -> tuple[tuple[int, tuple[tuple[float, ...], ...]], ...]:
+        """``(region index, segment)`` for exterior region edges covered by neither an interface nor a trace."""
+        tol = _TOL * self.length
+        covered = [np.array(segment) for _, _, segment in self.interfaces]
+        covered += [np.array(trace.segment) for trace in self.traces]
+        found: list[tuple[int, tuple[tuple[float, ...], ...]]] = []
+        for owner, region in enumerate(self.regions):
+            for edge in region.edges():
+                found.extend((owner, _vertices(piece)) for piece in _uncovered_segments(edge, covered, tol))
+        return tuple(found)
+
+    @property
+    def derived_natural_boundaries(self) -> tuple[tuple[str, tuple[tuple[float, ...], ...]], ...]:
+        """``(region name, segment)`` for every uncovered exterior wall closed by homogeneous natural Neumann."""
+        return tuple((self.regions[owner].name, segment) for owner, segment in self.natural_boundaries)
+
     def locate(self, x: np.ndarray) -> np.ndarray:
         """The index of the first region holding each row of *x* (its boundary included), ``-1`` where none does."""
         x = np.atleast_2d(np.asarray(x, float))
@@ -287,6 +361,38 @@ def _overlap(ea: np.ndarray, eb: np.ndarray, tol: float) -> np.ndarray | None:
     if (hi - lo) * length <= tol:
         return None
     return np.stack([ea[0] + lo * d, ea[0] + hi * d])
+
+
+def _uncovered_segments(edge: np.ndarray, covered: Sequence[np.ndarray], tol: float) -> list[np.ndarray]:
+    """Sub-segments of *edge* not covered by any collinear segment (or 1-D point) in *covered*."""
+    if edge.shape[1] == 1:
+        if any(c.shape[1] == 1 and abs(edge[0, 0] - c[0, 0]) <= tol for c in covered):
+            return []
+        return [edge]
+    d = edge[1] - edge[0]
+    length = float(np.hypot(*d))
+    cuts: list[tuple[float, float]] = []
+    for seg in covered:
+        if seg.shape != (2, 2):
+            continue
+        if abs(_cross(d, seg[0] - edge[0])) / length > tol or abs(_cross(d, seg[1] - edge[0])) / length > tol:
+            continue
+        t = sorted(float(np.dot(p - edge[0], d)) / length**2 for p in seg)
+        lo, hi = max(0.0, t[0]), min(1.0, t[1])
+        if (hi - lo) * length > tol:
+            cuts.append((lo, hi))
+    if not cuts:
+        return [edge]
+    cuts.sort()
+    pieces: list[np.ndarray] = []
+    cursor = 0.0
+    for lo, hi in cuts:
+        if (lo - cursor) * length > tol:
+            pieces.append(np.stack([edge[0] + cursor * d, edge[0] + lo * d]))
+        cursor = max(cursor, hi)
+    if (1.0 - cursor) * length > tol:
+        pieces.append(np.stack([edge[0] + cursor * d, edge[1]]))
+    return pieces
 
 
 def _inside(region: Region, x: np.ndarray, tol: float) -> np.ndarray:
@@ -361,12 +467,21 @@ class _Geometry:
         self.k_ref = k_ref
         omega = problem.angular_frequency
         candidates = [abs(t.value) for t in problem.traces if t.kind == 'dirichlet']
-        # sigma omega u balances a source alongside k u / L^2: the field a source drives is the smaller
-        candidates += [
-            abs(r.source) * self.length**2 / (k_ref + r.conductivity * omega * self.length**2) for r in problem.regions
-        ]
-        candidates += [abs(t.value) * self.length / k_ref for t in problem.traces if t.kind == 'neumann']
+        # (|reaction| + sigma omega) u balances a source alongside k u / L^2: the field a source drives is the smaller
+        for r in problem.regions:
+            f_peak = (
+                float(np.max(np.abs(r.source_at(_sample_region_points(r))))) if callable(r.source) else abs(r.source)
+            )
+            denom = 4.0 * k_ref + (abs(r.reaction) + r.conductivity * omega) * self.length**2
+            candidates.append(f_peak * (r.measure * self.length ** (2 - problem.dim)) / denom)
+            q_norm = float(np.linalg.norm(r.flux_offset))
+            if q_norm > 0.0:
+                candidates.append(q_norm * _min_span(r) / (2.0 * max(r.coefficient, k_ref)))
+        candidates += [abs(t.value) * self.length / (2.0 * k_ref) for t in problem.traces if t.kind == 'neumann']
         self.scale = max([c for c in candidates if c > 0], default=1.0)
+        self._full_wall_lines = frozenset(
+            t.segment for t in problem.traces if t.kind == 'dirichlet' and _is_full_wall_segment(problem, t.segment)
+        )
 
     def distance(self, segment: tuple[tuple[float, ...], ...], x: torch.Tensor) -> torch.Tensor:
         """The approximate distance to *segment* over the length scale, smooth off its ends; ``(n, 1)``."""
@@ -376,6 +491,8 @@ class _Geometry:
         a, b = s[0], s[1]
         span = torch.linalg.norm(b - a)
         f = ((x[:, :1] - a[0]) * (b[1] - a[1]) - (x[:, 1:] - a[1]) * (b[0] - a[0])) / span
+        if segment in self._full_wall_lines:
+            return f.abs() / self.length
         center = (a + b) / 2
         t = ((span / 2) ** 2 - ((x - center) ** 2).sum(1, keepdim=True)) / span
         q = (torch.sqrt(t**2 + f**4) - t) / 2
@@ -405,19 +522,36 @@ class _Ansatz:
         # region r touches, so u_a = u_b = g + d N_0 on each, and is O(1) inside r (a product over ALL interfaces was
         # ~1e-3 across a four-layer stack and stalled the hard collocation fit at p95 1.0)
         self.adjacent = (
-            [([s for a, b, s in problem.interfaces if r.name in (a, b)], _span(r)) for r in problem.regions]
+            [([(s, _normal_span(r, s)) for a, b, s in problem.interfaces if r.name in (a, b)]) for r in problem.regions]
             if columns == 'per_region'
             else []
         )
         if not self.hard:
             self.latent = self.parts * self.columns
+            has_offset = columns == 'per_region' and any(any(c != 0.0 for c in r.flux_offset) for r in problem.regions)
+            self._centroids = (
+                np.array([np.array(r.vertices).mean(axis=0) for r in problem.regions]) if has_offset else None
+            )
+            self._slopes = (
+                np.array([-np.array(r.flux_offset) / r.coefficient for r in problem.regions]) if has_offset else None
+            )
         else:
             self.latent = self.parts * (1 + self.columns if columns == 'per_region' else 1)
+            self._centroids = None
+            self._slopes = None
 
     def __call__(self, x: torch.Tensor, raw: torch.Tensor) -> torch.Tensor:
         """``(n, parts * columns)``: the real parts' columns, then (time-harmonic) the imaginary parts'."""
         if not self.hard:
-            return self.geometry.scale * raw
+            out = self.geometry.scale * raw
+            if self._centroids is None or self._slopes is None:
+                return out
+            c = torch.as_tensor(self._centroids, dtype=x.dtype, device=x.device)
+            s = torch.as_tensor(self._slopes, dtype=x.dtype, device=x.device)
+            ramp = ((x[:, None, :] - c[None, :, :]) * s[None, :, :]).sum(dim=2)
+            if self.parts == 1:
+                return out + ramp
+            return torch.cat([out[:, : self.columns] + ramp, out[:, self.columns :]], dim=1)
         width = self.latent // self.parts
         parts = (_real, _imag)[: self.parts]
         return torch.cat([self._hard(x, raw[:, i * width : (i + 1) * width], p) for i, p in enumerate(parts)], dim=1)
@@ -445,9 +579,9 @@ class _Ansatz:
         if self.latent == 1:
             return g + d * u_scale * shared
         psi = []
-        for segments, span in self.adjacent:
+        for segments in self.adjacent:
             column = torch.ones_like(d)
-            for segment in segments:
+            for segment, span in segments:
                 column = column * self.geometry.signed(segment, x, span)
             psi.append(column)
         psi = torch.cat(psi, dim=1)
@@ -465,6 +599,66 @@ def _imag(value: complex) -> float:
 def _span(region: Region) -> float:
     v = np.array(region.vertices)
     return float(np.max(v.max(axis=0) - v.min(axis=0)))
+
+
+def _min_span(region: Region) -> float:
+    v = np.array(region.vertices)
+    return float(np.min(v.max(axis=0) - v.min(axis=0)))
+
+
+def _normal_span(region: Region, segment: tuple[tuple[float, ...], ...]) -> float:
+    """The perpendicular thickness of *region* normal to *segment* (falling back to ``_span(region)``)."""
+    v = np.array(region.vertices)
+    s = np.array(segment)
+    if region.dim == 1:
+        return float(v[1, 0] - v[0, 0])
+    d = s[1] - s[0]
+    length = float(np.hypot(*d))
+    n = np.array([d[1], -d[0]]) / length
+    proj = v @ n
+    thickness = float(proj.max() - proj.min())
+    return thickness if thickness > 0.0 else _span(region)
+
+
+def _sample_region_points(region: Region) -> np.ndarray:
+    v = np.array(region.vertices)
+    centroid = v.mean(axis=0, keepdims=True)
+    interior = 0.5 * (v + centroid)
+    return np.vstack([v, centroid, interior])
+
+
+def _axis_box(vertices: np.ndarray, tol: float) -> tuple[np.ndarray, np.ndarray] | None:
+    """``(lower, upper)`` when 2-D *vertices* form an axis-aligned rectangle within *tol*, else ``None``."""
+    if vertices.shape != (4, 2):
+        return None
+    lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+    snapped = set()
+    for p in vertices:
+        side_x = 0 if abs(p[0] - lo[0]) <= tol else (1 if abs(p[0] - hi[0]) <= tol else -1)
+        side_y = 0 if abs(p[1] - lo[1]) <= tol else (1 if abs(p[1] - hi[1]) <= tol else -1)
+        if side_x < 0 or side_y < 0:
+            return None
+        snapped.add((side_x, side_y))
+    if snapped != {(0, 0), (1, 0), (1, 1), (0, 1)} or abs(_area(vertices)) <= tol**2:
+        return None
+    return lo, hi
+
+
+def _is_full_wall_segment(problem: FieldProblem, segment: tuple[tuple[float, ...], ...]) -> bool:
+    """Whether 2-D *segment* covers the full extent of a bounding face of *problem* with no non-Dirichlet sibling."""
+    if problem.dim != 2:
+        return False
+    s = np.array(segment)
+    d = s[1] - s[0]
+    length = float(np.hypot(*d))
+    tol = _TOL * problem.length
+    all_v = np.array([p for r in problem.regions for p in r.vertices])
+    signed = _cross(d, all_v - s[0]) / length
+    if signed.min() < -tol and signed.max() > tol:
+        return False
+    on_line = np.abs(signed) <= tol
+    proj = ((all_v[on_line] - s[0]) @ d) / length**2
+    return bool(proj.min() >= -_TOL and proj.max() <= 1.0 + _TOL)
 
 
 def _normal(problem: FieldProblem, segment: np.ndarray, owner: int) -> np.ndarray:
@@ -487,13 +681,25 @@ class _Provider:
                 'a time-harmonic problem has no Ritz energy to minimize: the j omega sigma term makes the complex '
                 "energy a saddle with no minimum; use method='collocation'"
             )
-        damped = problem.harmonic and any(r.conductivity > 0 for r in problem.regions)
+        if trainer.method == 'ritz' and any(r.reaction < 0.0 for r in problem.regions):
+            refuse(
+                'a problem with negative reaction (e.g. Helmholtz) has an indefinite quadratic energy with no '
+                "minimum: use method='collocation'"
+            )
+        damped = (problem.harmonic and any(r.conductivity > 0 for r in problem.regions)) or any(
+            r.reaction != 0.0 for r in problem.regions
+        )
         if not damped and not any(t.kind == 'dirichlet' for t in problem.traces):
             refuse(
-                'a field problem without conductivity needs at least one dirichlet trace: without one u is fixed '
-                'only up to a constant'
+                'a field problem without conductivity or reaction needs at least one dirichlet trace: without one u '
+                'is fixed only up to a constant'
             )
-        jumps = [(a, b) for a, b, _ in problem.interfaces if _coefficient(problem, a) != _coefficient(problem, b)]
+        jumps = [
+            (a, b)
+            for a, b, _ in problem.interfaces
+            if _coefficient(problem, a) != _coefficient(problem, b)
+            or _flux_offset(problem, a) != _flux_offset(problem, b)
+        ]
         if trainer.method == 'collocation' and trainer.columns == 'single' and jumps:
             refuse(
                 f'a single smooth column cannot carry the flux jump at the interfaces {jumps}: use '
@@ -509,6 +715,22 @@ class _Provider:
         self.parameters: dict[str, float] = {}
         self.observables = {'u': self.outputs}
         self.index = {r.name: i for i, r in enumerate(problem.regions)}
+        if not self.form.hard and self.form.columns > 1:
+            omega = problem.angular_frequency
+            alphas = [
+                min(
+                    1.0,
+                    max(
+                        4.0 * min(r.coefficient, self.geometry.k_ref),
+                        (abs(r.reaction) + r.conductivity * omega) * self.geometry.length**2,
+                    )
+                    / (4.0 * r.coefficient),
+                )
+                for r in problem.regions
+            ]
+            self.raw_scale: tuple[float, ...] = tuple(a for _ in range(self.parts) for a in alphas)
+        else:
+            self.raw_scale = (1.0,) * self.latent
 
     def ansatz(self, x: torch.Tensor, raw: torch.Tensor) -> torch.Tensor:
         return self.form(x, raw)
@@ -524,6 +746,26 @@ class _Provider:
     def _values(self, value: complex, like: torch.Tensor) -> torch.Tensor:
         """A declared value's ``(parts,)`` real (and imaginary) parts, as a tensor beside *like*."""
         return torch.as_tensor([value.real, value.imag][: self.parts], dtype=like.dtype, device=like.device)
+
+    def _source_values(self, region: Region, x: torch.Tensor) -> torch.Tensor:
+        """A region's ``(n, parts)`` source evaluated at *x* (detached coordinates when callable)."""
+        if not callable(region.source):
+            return self._values(region.source, x)[None, :]
+        vals = region.source_at(numpy(x))
+        if self.parts == 1 and np.any(vals.imag != 0.0):
+            refuse(
+                f'{region.name!r} callable source returned a complex value on a stationary problem: '
+                'declare angular_frequency > 0'
+            )
+        cols = [vals.real, vals.imag][: self.parts]
+        return torch.as_tensor(np.column_stack(cols), dtype=x.dtype, device=x.device)
+
+    def _flux_offset_tensor(self, region: Region, like: torch.Tensor) -> torch.Tensor:
+        """A region's ``(1, parts, dim)`` real constitutive flux offset (0 on any imaginary part)."""
+        q = torch.zeros((1, self.parts, self.problem.dim), dtype=like.dtype, device=like.device)
+        if any(c != 0.0 for c in region.flux_offset):
+            q[0, 0, :] = torch.as_tensor(region.flux_offset, dtype=like.dtype, device=like.device)
+        return q
 
     def _residual(self, value: torch.Tensor) -> torch.Tensor:
         """A ``(n, parts)`` residual as a term carries it: ``(n,)`` real, ``(n, 2)`` time-harmonic."""
@@ -558,6 +800,10 @@ class _Provider:
         for a, b, segment in problem.interfaces:
             x, _ = self._segment(np.array(segment), p.interface, p, rng)
             out[f'interface:{a}|{b}'] = x
+        if self.trainer.method == 'collocation':
+            for i, (owner, segment) in enumerate(problem.natural_boundaries):
+                x, _ = self._segment(np.array(segment), p.boundary, p, rng)
+                out[f'natural:{problem.regions[owner].name}:{i}'] = x
         return {name: runtime.tensor(array) for name, array in out.items()}
 
     def _interior(self, region: Region, p: Points, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -565,6 +811,8 @@ class _Provider:
         if p.rule == 'gauss':
             if region.dim == 1:
                 return gauss_legendre_box(v[0], v[1], p.order, cells=p.cells)
+            if (box := _axis_box(v, _TOL * self.geometry.length)) is not None:
+                return gauss_legendre_box(box[0], box[1], p.order, cells=p.cells)
             return quadrature.simplex_rule(v, p.order, cells=p.cells)
         n = p.count(region.name)
         if region.dim == 1:
@@ -629,16 +877,24 @@ class _Provider:
         for i, region in enumerate(problem.regions):
             x = points[f'pde:{region.name}']
             u = self._parts(field(x), self.column(i))
-            flux = region.coefficient * self._gradient(u, x)
+            flux = region.coefficient * self._gradient(u, x) + self._flux_offset_tensor(region, x)
             div = torch.stack(
                 [sum(derivative(flux[:, p, j], x)[:, j] for j in range(problem.dim)) for p in range(self.parts)], dim=1
             )
-            residual = -div - self._values(region.source, x)
+            residual = -div - self._source_values(region, x)
+            if region.reaction != 0.0:
+                residual = residual + region.reaction * u
             if self.parts > 1:  # j omega sigma (u_re + j u_im) = omega sigma (-u_im + j u_re)
                 residual = residual + omega * region.conductivity * torch.stack([-u[:, 1], u[:, 0]], dim=1)
-            scale = max(min(region.coefficient, g.k_ref) / g.length**2, region.conductivity * omega) * g.scale
+            scale = (
+                max(
+                    4.0 * min(region.coefficient, g.k_ref) / g.length**2,
+                    abs(region.reaction) + region.conductivity * omega,
+                )
+                * g.scale
+            )
             terms[f'pde:{region.name}'] = Term(self._residual(residual), scale)
-        flux_scale = g.k_ref * g.scale / g.length
+        flux_scale = 2.0 * g.k_ref * g.scale / g.length
         if self.form.columns > 1:
             for a, b, segment in problem.interfaces:
                 x = points[f'interface:{a}|{b}']
@@ -646,17 +902,33 @@ class _Provider:
                 values = field(x)
                 jump = 0.0
                 for name, sign in ((a, 1.0), (b, -1.0)):
-                    k = problem.regions[self.index[name]].coefficient
-                    jump = jump + sign * k * (self._gradient(self._parts(values, self.index[name]), x) * n).sum(2)
+                    reg = problem.regions[self.index[name]]
+                    q = reg.coefficient * self._gradient(
+                        self._parts(values, self.index[name]), x
+                    ) + self._flux_offset_tensor(reg, x)
+                    jump = jump + sign * (q * n).sum(2)
                 terms[f'flux:{a}|{b}'] = Term(self._residual(jump), flux_scale)
         for i, trace in enumerate(problem.traces):
             if trace.kind == 'neumann':
                 x = points[f'neumann:{i}']
                 owner = int(problem.locate(np.array(trace.segment).mean(axis=0, keepdims=True))[0])
                 n = torch.as_tensor(_normal(problem, np.array(trace.segment), owner), dtype=x.dtype, device=x.device)
-                k = problem.regions[owner].coefficient
-                normal = (self._gradient(self._parts(field(x), self.column(owner)), x) * n).sum(2)
-                terms[f'neumann:{i}'] = Term(self._residual(k * normal - self._values(trace.value, x)), flux_scale)
+                reg = problem.regions[owner]
+                q = reg.coefficient * self._gradient(
+                    self._parts(field(x), self.column(owner)), x
+                ) + self._flux_offset_tensor(reg, x)
+                normal = (q * n).sum(2)
+                terms[f'neumann:{i}'] = Term(self._residual(normal - self._values(trace.value, x)), flux_scale)
+        for i, (owner, segment) in enumerate(problem.natural_boundaries):
+            reg = problem.regions[owner]
+            key = f'natural:{reg.name}:{i}'
+            x = points[key]
+            n = torch.as_tensor(_normal(problem, np.array(segment), owner), dtype=x.dtype, device=x.device)
+            q = reg.coefficient * self._gradient(
+                self._parts(field(x), self.column(owner)), x
+            ) + self._flux_offset_tensor(reg, x)
+            normal = (q * n).sum(2)
+            terms[key] = Term(self._residual(normal), flux_scale)
         terms.update(self._essential(field, points, np.sqrt(self.trainer.penalty)))
         return terms
 
@@ -676,7 +948,15 @@ class _Provider:
         for i, region in enumerate(problem.regions):
             x = points[f'pde:{region.name}']
             u = field(x)[:, self.column(i)]
-            density = 0.5 * region.coefficient * (derivative(u, x) ** 2).sum(1) - region.source.real * u
+            grad = derivative(u, x)
+            q0 = torch.as_tensor(region.flux_offset, dtype=x.dtype, device=x.device)
+            f_real = self._source_values(region, x)[:, 0]
+            density = (
+                0.5 * region.coefficient * (grad**2).sum(1)
+                + (grad * q0).sum(1)
+                + 0.5 * region.reaction * u**2
+                - f_real * u
+            )
             parts[f'energy:{region.name}'] = integral(density, points[f'weight:{region.name}'], region.measure)
         for i, trace in enumerate(problem.traces):
             if trace.kind == 'neumann':
@@ -689,6 +969,10 @@ class _Provider:
 
 def _coefficient(problem: FieldProblem, name: str) -> float:
     return next(r.coefficient for r in problem.regions if r.name == name)
+
+
+def _flux_offset(problem: FieldProblem, name: str) -> tuple[float, ...]:
+    return next(r.flux_offset for r in problem.regions if r.name == name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -759,6 +1043,11 @@ class SolvedField:
     ansatz: str
     columns: str
     history: list[float]
+
+    @property
+    def derived_natural_boundaries(self) -> tuple[tuple[str, tuple[tuple[float, ...], ...]], ...]:
+        """``(region name, segment)`` for every uncovered exterior wall closed by homogeneous natural Neumann."""
+        return self.problem.derived_natural_boundaries
 
     def _field(self) -> FittedField:
         form = _Ansatz(self.problem, self.ansatz, self.columns)

@@ -12,10 +12,11 @@ import numpy as np
 import pytest
 import torch
 
+from learn_lab import artifact
 from learn_lab.deep.field_problem import FieldProblem, FieldTrainer, Points, Region, Trace, fit
 from learn_lab.deep.fit import Schedule
 from learn_lab.deep.physics import Energy
-from learn_lab.deep.runtime import Runtime
+from learn_lab.deep.runtime import Runtime, numpy
 from learn_lab.errors import Refused
 
 pytestmark = pytest.mark.torch
@@ -128,6 +129,19 @@ def test_the_declaration_refuses_what_it_cannot_mean():
         FieldProblem(
             (Region.box('rod', (0.0,), (1.0,), coefficient=1.0, source=1.0),), (Trace('dirichlet', ((2.0,),), 0.0),)
         )
+    with pytest.raises(Refused, match='flux_offset'):
+        Region.box('bad', (0.0, 0.0), (1.0, 1.0), coefficient=1.0, flux_offset=(1.0,))
+    with pytest.raises(Refused, match='reaction'):
+        Region.box('bad', (0.0,), (1.0,), coefficient=1.0, reaction=float('nan'))
+    with pytest.raises(Refused, match='indefinite'):
+        FieldTrainer(method='ritz').provider(
+            FieldProblem((Region.box('duct', (0.0,), (1.0,), coefficient=1.0, reaction=-2.0),), _dirichlet_box_1d(1.0))
+        )
+    with pytest.raises(Refused, match='angular_frequency'):
+        FieldProblem((Region.box('rod', (0.0,), (1.0,), coefficient=1.0, source=lambda x: 1j * x[:, 0]),))
+    bad_callable = Region.box('rod', (0.0,), (1.0,), coefficient=1.0, source=lambda _x: np.array([1.0, 2.0]))
+    with pytest.raises(Refused, match='callable source'):
+        bad_callable.source_at(np.array([[0.1], [0.5], [0.9]]))
 
 
 def test_the_hard_ansatz_holds_the_dirichlet_traces_and_interface_continuity_whatever_the_net():
@@ -178,6 +192,59 @@ def test_the_ritz_first_variation_equals_the_weak_residual():
     weak -= float((ws.detach() * 2.5 * v(xs)[:, 0].detach()).sum())
     assert first_variation == pytest.approx(weak, rel=1e-10, abs=1e-12)
     # control: the weak residual is not trivially zero for this pair
+    assert abs(weak) > 1e-2
+
+
+def test_the_ritz_first_variation_includes_flux_offset_reaction_and_callable_source():
+    """``dE[u + eps v]/deps`` at 0 matches ``int (k grad u + q_0) . grad v + r u v - f(x) v dV - int h v ds``."""
+    left = Region.box(
+        'left',
+        (0.0, 0.0),
+        (0.5, 1.0),
+        coefficient=1.5,
+        source=lambda xy: 2.0 * xy[:, 0] - 0.5 * xy[:, 1],
+        flux_offset=(0.8, -0.3),
+        reaction=2.2,
+    )
+    right = Region.box(
+        'right',
+        (0.5, 0.0),
+        (1.0, 1.0),
+        coefficient=3.5,
+        source=lambda xy: np.cos(xy[:, 0] + xy[:, 1]),
+        flux_offset=(-0.4, 0.6),
+        reaction=0.7,
+    )
+    traces = (Trace('dirichlet', ((0.0, 0.0), (0.0, 1.0)), 0.0), Trace('neumann', ((1.0, 0.0), (1.0, 1.0)), -1.2))
+    problem = FieldProblem((left, right), traces)
+    provider = FieldTrainer(method='ritz', ansatz='soft', columns='single', points=GAUSS).provider(problem)
+    points = {k: p.detach().requires_grad_(True) for k, p in provider.collocation(CPU).items()}
+
+    def u(x):
+        return torch.sin(1.1 * x[:, :1]) * torch.cos(0.9 * x[:, 1:]) + 0.5 * x[:, :1] ** 2
+
+    def v(x):
+        return (x[:, :1] + 0.2) * torch.exp(0.4 * x[:, 1:])
+
+    eps = torch.zeros((), dtype=torch.float64, requires_grad=True)
+    parts = provider.energy(lambda x: u(x) + eps * v(x), points, {})
+    energy = sum(p.loss() * p.scale for p in parts.values() if isinstance(p, Energy))
+    first_variation = float(torch.autograd.grad(energy, eps)[0])
+
+    weak = 0.0
+    for region in problem.regions:
+        x = points[f'pde:{region.name}']
+        w = points[f'weight:{region.name}']
+        u_val, v_val = u(x)[:, 0], v(x)[:, 0]
+        gu = torch.autograd.grad(u_val.sum(), x)[0]
+        gv = torch.autograd.grad(v_val.sum(), x)[0]
+        q0 = torch.as_tensor(region.flux_offset, dtype=torch.float64)
+        f_val = torch.as_tensor(region.source_at(numpy(x)).real, dtype=torch.float64)
+        integrand = ((region.coefficient * gu + q0) * gv).sum(1) + region.reaction * u_val * v_val - f_val * v_val
+        weak += float((w.detach() * integrand.detach()).sum())
+    xs, ws = points['neumann:1'], points['weight:neumann:1']
+    weak -= float((ws.detach() * (-1.2) * v(xs)[:, 0].detach()).sum())
+    assert first_variation == pytest.approx(weak, rel=1e-10, abs=1e-12)
     assert abs(weak) > 1e-2
 
 
@@ -302,6 +369,56 @@ def test_a_harmonic_problem_refuses_ritz_and_an_undeclared_frequency():
         FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, conductivity=1.0),))
     with pytest.raises(Refused, match='angular_frequency'):
         FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, source=1j),))
+    # Real at both corners x = 0 and x = 1, complex in the interior: caught by interior probing at construction.
+    with pytest.raises(Refused, match='angular_frequency'):
+        FieldProblem((Region.box('a', (0.0,), (1.0,), coefficient=1.0, source=lambda x: np.exp(1j * np.pi * x[:, 0])),))
+    # Exact zero at every initial probe point (0, 0.25, 0.5, 0.75, 1), complex on quadrature/collocation points:
+    # refused at evaluation rather than silently dropping the imaginary part.
+    evasive = FieldProblem(
+        (
+            Region.box(
+                'a',
+                (0.0,),
+                (1.0,),
+                coefficient=1.0,
+                source=lambda x: 1j * x[:, 0] * (x[:, 0] - 0.25) * (x[:, 0] - 0.5) * (x[:, 0] - 0.75) * (x[:, 0] - 1.0),
+            ),
+        ),
+        _dirichlet_box_1d(1.0),
+    )
+    for method in ('collocation', 'ritz'):
+        with pytest.raises(Refused, match='angular_frequency'):
+            fit(
+                evasive,
+                method,
+                schedule=Schedule(adam_steps=1, lbfgs_steps=0),
+                points=GAUSS if method == 'ritz' else COLLOCATION_POINTS,
+                hidden=(4,),
+                runtime=CPU,
+            )
+
+
+def test_derived_natural_boundaries_are_named_on_problem_solution_and_collocation_residuals():
+    problem = FieldProblem(
+        (Region.box('duct', (0.0, 0.0), (1.0, 0.5), coefficient=1.0, reaction=1.0),),
+        (Trace('dirichlet', ((0.0, 0.0), (0.0, 0.5)), 1.0),),
+    )
+    assert len(problem.derived_natural_boundaries) == 3
+    assert all(name == 'duct' for name, _ in problem.derived_natural_boundaries)
+    trainer = FieldTrainer(
+        method='collocation',
+        ansatz='soft',
+        hidden=(4,),
+        schedule=Schedule(adam_steps=1, lbfgs_steps=0),
+        points=Points(rule='gauss', order=2, cells=1),
+        runtime=CPU,
+    )
+    provider = trainer.provider(problem)
+    pts = {n: p.requires_grad_(True) for n, p in provider.collocation(CPU).items()}
+    terms = provider.residuals(lambda x: (x**2).sum(dim=1, keepdim=True), pts, {})
+    assert {k for k in terms if k.startswith('natural:')} == {'natural:duct:0', 'natural:duct:1', 'natural:duct:2'}
+    solved = trainer.fit(problem)
+    assert solved.derived_natural_boundaries == problem.derived_natural_boundaries
 
 
 def test_the_eddy_slab_meets_its_closed_form_by_collocation():
@@ -322,3 +439,153 @@ def test_the_eddy_slab_meets_its_closed_form_by_collocation():
     p95 = _p95(predicted, truth)
     print(f'eddy slab collocation hard: p95 {p95:.3e} of peak in {seconds:.1f} s')  # noqa: T201 -- the measured record
     assert p95 <= 0.05
+
+
+# -- 2-D permanent-magnet + coil stack, Helmholtz negative reaction, chained callable source, artifact round-trip ------
+
+PM_STACK_2D = (
+    ('iron_left', 0.0, 6e-3, NU0 / 1000.0, 0.0, 0.0),
+    ('magnet', 6e-3, 10e-3, NU0 / 1.05, 0.0, 1.05),
+    ('air_gap', 10e-3, 12e-3, NU0, 0.0, 0.0),
+    ('coil', 12e-3, 16e-3, NU0, 2.0e6, 0.0),
+    ('iron_right', 16e-3, 22e-3, NU0 / 1000.0, 0.0, 0.0),
+)
+PM_SPAN = 22e-3
+
+
+def magnetized_actuator_2d() -> FieldProblem:
+    regions = tuple(
+        Region.box(name, (lo, 0.0), (hi, PM_SPAN), coefficient=nu, source=j, flux_offset=(nu * br, 0.0))
+        for name, lo, hi, nu, j, br in PM_STACK_2D
+    )
+    traces = (
+        Trace('dirichlet', ((0.0, 0.0), (0.0, PM_SPAN)), 0.0),
+        Trace('dirichlet', ((PM_SPAN, 0.0), (PM_SPAN, PM_SPAN)), 0.0),
+    )
+    return FieldProblem(regions, traces)
+
+
+def magnetized_actuator_2d_truth(xy: np.ndarray) -> np.ndarray:
+    """Exact 1-D closed form along ``x`` for ``-div(nu grad A + (nu B_ry, 0)) = J`` with natural ``y`` walls."""
+    thick = np.array([hi - lo for _, lo, hi, *_ in PM_STACK_2D])
+    starts = np.array([lo for _, lo, *_ in PM_STACK_2D])
+    nu_arr = np.array([nu for _, _, _, nu, *_ in PM_STACK_2D])
+    j_arr = np.array([j for _, _, _, _, j, _ in PM_STACK_2D])
+    br_arr = np.array([br for *_, br in PM_STACK_2D])
+    enc = np.concatenate(([0.0], np.cumsum(j_arr * thick)[:-1]))
+    g0 = float(np.sum((enc * thick + 0.5 * j_arr * thick**2) / nu_arr) + np.sum(br_arr * thick)) / float(
+        np.sum(thick / nu_arr)
+    )
+
+    def rise(loc, idx):
+        return ((g0 - enc[idx]) * loc - 0.5 * j_arr[idx] * loc**2) / nu_arr[idx] - br_arr[idx] * loc
+
+    v0 = np.concatenate(([0.0], np.cumsum(rise(thick, slice(None)))[:-1]))
+    xs = xy[:, 0]
+    lay = np.clip(np.searchsorted(starts, xs, side='right') - 1, 0, len(thick) - 1)
+    return v0[lay] + rise(xs - starts[lay], lay)
+
+
+@pytest.mark.parametrize(
+    ('method', 'ansatz', 'schedule', 'hidden'),
+    [
+        ('collocation', 'soft', Schedule(adam_steps=500, learning_rate=1e-3, lbfgs_steps=200), (16, 16)),
+        ('ritz', 'hard', Schedule(adam_steps=1000, learning_rate=1e-3, lbfgs_steps=200), (24, 24)),
+    ],
+)
+def test_the_2d_magnetized_layered_actuator_meets_its_closed_form(method, ansatz, schedule, hidden):
+    problem = magnetized_actuator_2d()
+    assert len(problem.natural_boundaries) == 10  # 5 top + 5 bottom adiabatic/natural edges
+    xs = np.linspace(0.0, PM_SPAN, 221)
+    ys = np.linspace(0.0, PM_SPAN, 21)
+    grid = np.stack([a.ravel() for a in np.meshgrid(xs, ys, indexing='ij')], axis=1)
+    points = Points(rule='gauss', order=6, cells=3, boundary=50, interface=50)
+    _, p95 = _judge(problem, method, magnetized_actuator_2d_truth, grid, schedule, points, hidden, ansatz, 100.0)
+    assert p95 <= 0.05
+
+
+def test_a_helmholtz_duct_with_negative_reaction_meets_its_closed_form():
+    """2-D rigid acoustic duct ``-div((1/rho) grad p) - (omega^2 / (rho c^2)) p = 0`` driven ``p(0, y) = 1``."""
+    rho, wave_number, length, height = 1.2, 1.2, 1.0, 0.5
+    inv_rho = 1.0 / rho
+    reaction = -inv_rho * wave_number**2
+    problem = FieldProblem(
+        (Region.box('air', (0.0, 0.0), (length, height), coefficient=inv_rho, reaction=reaction),),
+        (Trace('dirichlet', ((0.0, 0.0), (0.0, height)), 1.0),),
+    )
+    assert len(problem.natural_boundaries) == 3
+
+    def truth(xy: np.ndarray) -> np.ndarray:
+        return np.cos(wave_number * (length - xy[:, 0])) / np.cos(wave_number * length)
+
+    xs = np.linspace(0.0, length, 81)
+    ys = np.linspace(0.0, height, 21)
+    grid = np.stack([a.ravel() for a in np.meshgrid(xs, ys, indexing='ij')], axis=1)
+    points = Points(rule='gauss', order=8, cells=3, boundary=32, interface=32)
+    _, p95 = _judge(problem, 'collocation', truth, grid, SCHEDULE_1D, points, (24, 24), 'soft', 100.0)
+    assert p95 <= 0.02
+
+
+def test_a_chained_eddy_current_joule_source_heats_a_slab_to_its_closed_form():
+    """Chained harmonic eddy-current fit -> callable Joule heat source ``0.5 sigma omega^2 |A(x)|^2`` conduction."""
+    eddy_solved = fit(
+        eddy_slab(),
+        'collocation',
+        schedule=SCHEDULE_1D,
+        points=COLLOCATION_POINTS,
+        seed=0,
+        hidden=(24, 24),
+        runtime=CPU,
+    )
+    kappa, t_wall = 400.0, 0.0
+
+    def joule_heat(x: np.ndarray) -> np.ndarray:
+        a_val = eddy_solved.predict(x)
+        return 0.5 * SIGMA * OMEGA**2 * (np.abs(a_val) ** 2)
+
+    thermal = FieldProblem(
+        (Region.box('slab', (0.0,), (SLAB,), coefficient=kappa, source=joule_heat),),
+        (Trace('dirichlet', ((0.0,),), t_wall), Trace('dirichlet', ((SLAB,),), t_wall)),
+    )
+
+    def thermal_truth(x: np.ndarray) -> np.ndarray:
+        s = x[:, 0] - SLAB / 2.0
+        c = 0.25 * SIGMA * OMEGA**2 * (abs(A0) ** 2) / (abs(np.cosh(K * SLAB / 2.0)) ** 2)
+        return t_wall + (c * DELTA**2 / (4.0 * kappa)) * (
+            (np.cosh(SLAB / DELTA) - np.cosh(2.0 * s / DELTA)) + (np.cos(2.0 * s / DELTA) - np.cos(SLAB / DELTA))
+        )
+
+    grid = np.linspace(0.0, SLAB, 401)[:, None]
+    _, p95 = _judge(thermal, 'collocation', thermal_truth, grid, SCHEDULE_1D, GAUSS, (24, 24), 'hard', 100.0)
+    assert p95 <= 0.02
+
+
+def test_artifact_round_trips_flux_offset_and_reaction_and_refuses_callable_source(tmp_path):
+    problem = FieldProblem(
+        (
+            Region.box('left', (0.0,), (0.5,), coefficient=1.0, flux_offset=(0.5,), reaction=0.3),
+            Region.box('right', (0.5,), (1.0,), coefficient=4.0, source=1.0),
+        ),
+        _dirichlet_box_1d(1.0),
+    )
+    trainer = FieldTrainer(
+        method='collocation',
+        ansatz='soft',
+        hidden=(8,),
+        schedule=Schedule(adam_steps=3, lbfgs_steps=1),
+        points=Points(rule='gauss', order=4, cells=1),
+        runtime=CPU,
+    )
+    solved = trainer.fit(problem)
+    saved = artifact.save(solved, tmp_path / 'magnetized', declaration=trainer, data_identity='sha256:test')
+    reloaded = artifact.load(saved)
+    probe = np.linspace(0.0, 1.0, 11)[:, None]
+    assert np.array_equal(solved.predict(probe), reloaded.predict(probe))
+
+    callable_problem = FieldProblem(
+        (Region.box('rod', (0.0,), (1.0,), coefficient=1.0, source=lambda x: x[:, 0]),),
+        _dirichlet_box_1d(1.0),
+    )
+    callable_solved = trainer.fit(callable_problem)
+    with pytest.raises(Refused):
+        artifact.save(callable_solved, tmp_path / 'callable', declaration=trainer, data_identity='sha256:test')

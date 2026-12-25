@@ -241,8 +241,8 @@ nvtx = [
 
 [[package]]
 name = "dev-lab"
-version = "0.0.1.dev8902+g5f673cbe0"
-source = { git = "https://github.com/DawnEver/dev-lab.git#5f673cbe0301c97bbc7163a0d7316cc80cda811b" }
+version = "0.0.1.dev8905+g20b3b7d74"
+source = { git = "https://github.com/DawnEver/dev-lab.git#20b3b7d748a7827bee3bc4d530a536356548f55b" }
 dependencies = [
     { name = "cryptography" },
     { name = "lab-commons", extra = ["io", "paths", "structured", "units"] },
@@ -429,8 +429,8 @@ wheels = [
 
 [[package]]
 name = "lab-commons"
-version = "0.3.1.dev2311+g149d4783b"
-source = { git = "https://github.com/DawnEver/lab-commons.git#149d4783b858e808eb607c16214c9b6b80723e74" }
+version = "0.3.1.dev2313+g26b62581a"
+source = { git = "https://github.com/DawnEver/lab-commons.git#26b62581a09e12be1262bf2d9da58314825a9fc0" }
 
 [package.optional-dependencies]
 io = [
@@ -702,7 +702,7 @@ wheels = [
 [[package]]
 name = "numerics-lab"
 version = "0.1.0"
-source = { git = "https://github.com/DawnEver/numerics-lab.git#d23de0e1d6d68cb00e536a23ffb61a019dd717c4" }
+source = { git = "https://github.com/DawnEver/numerics-lab.git#7a824ad9f9f8a66993ac22ff1360aa22adf576db" }
 dependencies = [
     { name = "numpy" },
     { name = "scipy" },

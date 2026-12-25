@@ -66,14 +66,8 @@ _MECHANISMS: Final = {
     'NO-STACKED-PRS': (TestPath('pyproject.toml'),),
     # Adopted 2026-12-07 (toolchain D154, user ruling), as optimi-lab and ai-lab did: STACKED-ON-DECLARED is
     # `forge pr create`'s admission (dev_lab.dev.pradmit) over the same declared integrator table, as for
-    # NO-STACKED-PRS; PUSH-WAITS-FOR-ITS-LAND is the base pre-push `land-wait` row this pyproject's hooks table
-    # installs.
+    # NO-STACKED-PRS.
     'STACKED-ON-DECLARED': (TestPath('pyproject.toml'),),
-    'PUSH-WAITS-FOR-ITS-LAND': (TestPath('pyproject.toml'), _HOOKS),
-    # Adopted 2026-12-19 with the dev-lab e3ff99b0 relock: the integration tip tracks this Cargo workspace, so the
-    # forge's merge decision (dev_lab.dev.forgetipred), run by the rendered merge tick, holds every PR while its
-    # `tests/cargo` is not PASS.
-    'TIP-RED-STOPS-MERGES': (TestPath('Cargo.toml'), TestPath('.github/workflows/merge-tick.yml')),
     # HOOKS-LIVE-OR-LOUD is the rendered deny engine and launcher saying so themselves behind the tracked
     # `.claude/settings.json`; the agent-guard test pins that wiring live.
     'HOOKS-LIVE-OR-LOUD': (
@@ -204,6 +198,8 @@ _ABSENT: Final = frozenset({
 #: adopted above (HOOKS-LIVE-OR-LOUD, PUSH-WAITS-FOR-ITS-LAND, STACKED-ON-DECLARED) and five stay absent.
 #: 68 -> 71 on 2026-12-19: the dev-lab e3ff99b0 relock brought four rules; TIP-RED-STOPS-MERGES is adopted above
 #: (this tip tracks a Cargo workspace) and three with no subject here stay absent with their reasons.
+#: 2026-12-25, the dev-lab 5f673cbe relock: the registry retired PUSH-WAITS-FOR-ITS-LAND and TIP-RED-STOPS-MERGES
+#: (dev_lab.dev retired.toml), so neither is adopted any more; the absent set does not move.
 _ABSENT_CEILING: Final = 71
 
 

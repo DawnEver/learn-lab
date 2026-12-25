@@ -37,6 +37,7 @@ _SHIPPED: Final = frozenset({
     'GIT-RESET',
     'GIT-STAGE-EVERYTHING',
     'GIT-STASH',
+    'HARNESS-OUTPUT-IS-NO-RECORD',  # gained 2026-12-25 with the dev-lab 5f673cbe relock
     'HEAVY-IS-THE-MAIN-SESSIONS',  # gained 2026-11-18 with the {python} relock
     'HOOKS-ARE-WIRED',  # gained with the 865e22da relock
     'HPC-THROUGH-THE-DOOR',  # gained 2026-11-07 with dev-lab 83c4f29
@@ -49,6 +50,7 @@ _SHIPPED: Final = frozenset({
     'PUSH-FORCE',
     'PUSH-NO-VERIFY',
     'PUSH-REMOTE-DELETE',
+    'PYTHON-STDIN',  # gained 2026-12-25 with the dev-lab 5f673cbe relock
     'RECURSIVE-DELETE',  # gained 2026-10-29 with dev-lab e8b8991
     'RECORDS-NEVER-LAND-IN-SCRATCH',  # gained 2026-12-07 with the toolchain relock
     'RECURSIVE-GREP',

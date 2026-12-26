@@ -645,8 +645,20 @@ def test_the_output_layer_is_fitted_by_descent_unless_asked_and_an_undeclared_wa
         fit(poisson_1d(), 'ritz', output_layer='exact', points=GAUSS, runtime=CPU)
 
 
-def test_a_loss_that_is_not_quadratic_in_the_output_layer_is_refused_with_its_door():
+@pytest.mark.parametrize('seed', range(8))
+def test_a_loss_that_is_not_quadratic_in_the_output_layer_is_refused_with_its_door(seed):
+    # Where the starting field lies between 0 and 0.7 this loss curves down everywhere: no step, and once no refusal.
+    torch.manual_seed(seed)
     net = MLP([1, 4, 1]).to(torch.float64)
     x = torch.linspace(-1.0, 1.0, 9, dtype=torch.float64)[:, None]
     with pytest.raises(Refused, match="output_layer='descent' for a nonlinear problem"):
         physics._solve_output_layer(net, lambda _index: ((net(x) ** 3 - 1.0) ** 2).mean())
+
+
+def test_a_loss_without_a_minimum_in_the_output_layer_is_refused_and_leaves_the_net_as_it_was():
+    net = MLP([1, 4, 1]).to(torch.float64)
+    before = [p.detach().clone() for p in net.parameters()]
+    x = torch.linspace(-1.0, 1.0, 9, dtype=torch.float64)[:, None]
+    with pytest.raises(Refused, match='has a minimum in the output layer'):
+        physics._solve_output_layer(net, lambda _index: -(net(x) ** 2).mean())
+    assert all(torch.equal(p, b) for p, b in zip(net.parameters(), before, strict=True))

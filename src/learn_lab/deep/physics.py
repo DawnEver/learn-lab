@@ -106,7 +106,8 @@ __all__ = [
 OUTPUT_LAYERS = ('descent', 'direct')
 #: Below this share of the largest eigenvalue a direction of the output layer is round-off in double precision.
 OUTPUT_LAYER_CUT = 1e-14
-#: How far the solved loss may lie from the quadratic's prediction, a share of the larger loss.
+#: How far the solved loss may lie from the quadratic's prediction, a share of the larger loss; also the share of the
+#: largest curvature past which a downward one is no round-off.
 OUTPUT_LAYER_MISS = 1e-6
 
 Field = Callable[[torch.Tensor], torch.Tensor]
@@ -292,7 +293,8 @@ def _solve_output_layer(net: MLP, loss: Callable[[None], torch.Tensor]) -> float
     A linear problem's squared residuals and its Ritz energy are quadratic in the output layer, so one Newton step on
     their exact Hessian is the minimizer. The Hessian is scaled to a unit diagonal, and its directions below
     :data:`OUTPUT_LAYER_CUT` of the largest eigenvalue (features the sampled points cannot tell apart) keep their
-    weights. A loss that does not land on the quadratic's own prediction is refused.
+    weights. A loss that has no minimum there (it curves down along some direction) or does not land on the quadratic's
+    own prediction is refused.
     """
     head = list(net[-1].parameters())
     value = loss(None)
@@ -303,6 +305,12 @@ def _solve_output_layer(net: MLP, loss: Callable[[None], torch.Tensor]) -> float
     diagonal = hessian.diagonal()
     scale = torch.where(diagonal > 0, diagonal, torch.ones_like(diagonal)).rsqrt()
     eigenvalues, vectors = torch.linalg.eigh((hessian + hessian.T) / 2 * scale[:, None] * scale[None, :])
+    down, extent = float(eigenvalues.min()), float(eigenvalues.abs().max())
+    if down < -OUTPUT_LAYER_MISS * extent:
+        refuse(
+            "output_layer='direct' solves an objective that has a minimum in the output layer; this one curves down "
+            f"(eigenvalue {down:.3g} of {extent:.3g}): use output_layer='descent' for a nonlinear problem"
+        )
     kept = eigenvalues > OUTPUT_LAYER_CUT * eigenvalues.max()
     along = vectors[:, kept].T @ (gradient * scale)
     step = -(vectors[:, kept] @ (along / eigenvalues[kept])) * scale

@@ -702,7 +702,7 @@ wheels = [
 [[package]]
 name = "numerics-lab"
 version = "0.1.0"
-source = { git = "https://github.com/DawnEver/numerics-lab.git#ba35b2c4858f2dabd67284f7e0e7e5eb3721456a" }
+source = { git = "https://github.com/DawnEver/numerics-lab.git#b018b67a8acbf9655078a21214d2761441ca443d" }
 dependencies = [
     { name = "numpy" },
     { name = "scipy" },

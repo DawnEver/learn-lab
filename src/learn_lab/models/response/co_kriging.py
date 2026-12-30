@@ -7,9 +7,9 @@ Level 0 is a :class:`~learn_lab.models.response.gaussian_process.GaussianProcess
 fitted recursively (Le Gratiet): ``mu_{t-1}`` is the level below's predictive mean at level t's
 points, ``(scale_t, offset_t)`` its generalized-least-squares estimate at each candidate kernel
 ``theta``, and ``theta`` maximizes the resulting likelihood (by the envelope theorem its gradient is
-the likelihood gradient at the GLS coefficients). The designs need not be nested. A prediction
-chains the levels: ``mu_t = scale_t mu_{t-1} + offset_t + delta_t``, ``var_t = scale_t^2 var_{t-1}
-+ var(delta_t)``, and the gradient likewise.
+the likelihood gradient at the GLS coefficients), searched from the level-0 ``theta`` too. The
+designs need not be nested. A prediction chains the levels: ``mu_t = scale_t mu_{t-1} + offset_t +
+delta_t``, ``var_t = scale_t^2 var_{t-1} + var(delta_t)``, and the gradient likewise.
 """
 
 from __future__ import annotations
@@ -28,7 +28,13 @@ from learn_lab.models.response.gaussian_process import (
     covariance,
 )
 from learn_lab.models.response.kernel import require_family
-from learn_lab.models.response.likelihood import Box, factor, gaussian_log_likelihood, maximize_likelihood
+from learn_lab.models.response.likelihood import (
+    Box,
+    factor,
+    gaussian_log_likelihood,
+    maximize_likelihood,
+    plausible,
+)
 from learn_lab.protocol import Give, Prediction, query_points, require_gives, training_data
 from learn_lab.validity import BoxEnvelope
 
@@ -90,10 +96,17 @@ class CoKriging:
             if len(xt) < 3:
                 refuse(f'level {t} has {len(xt)} point(s); a scale, an offset and a discrepancy need at least 3')
             below = FittedCoKriging(base, tuple(steps)).predict(xt).mean
-            steps.append(tuple(self._step(xt, yt[:, c], below[:, c], envelope) for c in range(y.shape[1])))
+            steps.append(
+                tuple(
+                    self._step(xt, yt[:, c], below[:, c], envelope, known=base.columns[c].theta)
+                    for c in range(y.shape[1])
+                )
+            )
         return FittedCoKriging(base, tuple(steps))
 
-    def _step(self, x: np.ndarray, values: np.ndarray, below: np.ndarray, envelope: BoxEnvelope) -> _Step:
+    def _step(
+        self, x: np.ndarray, values: np.ndarray, below: np.ndarray, envelope: BoxEnvelope, *, known: np.ndarray
+    ) -> _Step:
         spread = float(np.std(values)) or 1.0
         v, trend = values / spread, np.column_stack([below / spread, np.ones(len(x))])
         if np.linalg.matrix_rank(trend) < trend.shape[1]:
@@ -114,7 +127,13 @@ class CoKriging:
         d = x.shape[1]
         box = Box(np.full(d + 2, np.log(self.bounds[0])), np.full(d + 2, np.log(self.bounds[1])))
         theta, _ = maximize_likelihood(
-            likelihood, np.log(np.r_[1.0, np.ones(d), 1e-2]), box, restarts=self.restarts, seed=self.seed
+            likelihood,
+            np.log(np.r_[1.0, np.ones(d), 1e-2]),
+            box,
+            restarts=self.restarts,
+            seed=self.seed,
+            draws=plausible(len(u), d, self.bounds),
+            known=(known,),
         )
         fitted = _gls(covariance(self.family, theta, u)[0], trend, v)
         if fitted is None:

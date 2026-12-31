@@ -9,7 +9,7 @@ with covariance
 the fit's envelope (:meth:`~learn_lab.validity.BoxEnvelope.unit`), so the lengths are fractions of the
 envelope and inputs of any physical magnitude share one start and one ``bounds``. ``theta`` maximizes the log marginal likelihood
 inside ``bounds`` (each of amplitude, length and noise), from the declared start and *restarts*
-seeded draws (:func:`~learn_lab.models.response.likelihood.maximize_likelihood`).
+seeded draws where the data can live (:func:`~learn_lab.models.response.likelihood.plausible`).
 
 A prediction's ``variance`` is LATENT -- of the mean function, without the noise term -- and in the
 values' squared units. :meth:`FittedGaussianProcess.leave_one_out` is Dubrule's closed form at the
@@ -33,7 +33,13 @@ from numerics_lab.linear.dense import solve_triangular
 
 from learn_lab.errors import refuse
 from learn_lab.models.response.kernel import correlation, input_slopes, length_slopes, require_family
-from learn_lab.models.response.likelihood import Box, factor, gaussian_log_likelihood, maximize_likelihood
+from learn_lab.models.response.likelihood import (
+    Box,
+    factor,
+    gaussian_log_likelihood,
+    maximize_likelihood,
+    plausible,
+)
 from learn_lab.protocol import Give, Prediction, query_points, require_gives, training_data
 from learn_lab.validity import BoxEnvelope
 
@@ -97,6 +103,7 @@ class GaussianProcess:
                 box,
                 restarts=self.restarts,
                 seed=self.seed,
+                draws=plausible(len(u), d, self.bounds),
             )
             columns.append(GaussianProcessColumn.at(self.family, theta, u, column, level=level[k], scale=scale[k]))
         return FittedGaussianProcess(x, tuple(columns), envelope)

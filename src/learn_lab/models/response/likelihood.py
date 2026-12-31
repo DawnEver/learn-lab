@@ -6,13 +6,15 @@
 * :class:`Box` -- ``theta = lo + (hi - lo) sigmoid(u)``, so an unconstrained ``u`` is a bounded
   ``theta``; its slope converts a gradient in ``theta`` to one in ``u``.
 * :func:`maximize_likelihood` -- the multi-start fit: numerics-lab's ``minimize_lbfgs`` on ``-log L``
-  in ``u``, from the declared start and *restarts* seeded draws from the box, keeping the best. A
+  in ``u``, from the declared start, the *known* ones and *restarts* seeded draws, keeping the best. A
   start that stops unconverged (line search or budget) still offers the point it reached.
+* :func:`plausible` -- where the draws of a process of unit-deviation values on the unit box are worth
+  starting: most of a ``bounds`` box of ten decades is flat, and a search from there ends where all is noise.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,7 +23,7 @@ from numerics_lab.linear.cholesky import JitteredCholesky, jittered_cholesky
 from numerics_lab.minimize import minimize_lbfgs
 from scipy.special import expit
 
-__all__ = ['Box', 'factor', 'gaussian_log_likelihood', 'maximize_likelihood']
+__all__ = ['Box', 'factor', 'gaussian_log_likelihood', 'maximize_likelihood', 'plausible']
 
 _LOG_2PI = float(np.log(2 * np.pi))
 
@@ -66,17 +68,39 @@ class Box:
         return np.log(p / (1 - p))
 
 
+def plausible(n: int, d: int, bounds: tuple[float, float]) -> Box:
+    """Where ``log[amplitude, length_1..length_d, noise]`` starts are drawn for *n* points in *d* inputs, in *bounds*.
+
+    Lengths from half the mean spacing of the points to ten times the unit box, amplitude 0.1 to 100 of the
+    values' variance, noise 1e-5 to 0.1 of it. The search itself stays free in the whole of *bounds*.
+    """
+    lo = np.r_[0.1, np.full(d, 0.5 * n ** (-1 / d)), 1e-5]
+    hi = np.r_[100.0, np.full(d, 10.0), 0.1]
+    return Box(np.log(np.clip(lo, *bounds)), np.log(np.clip(hi, *bounds)))
+
+
 def maximize_likelihood(
-    log_likelihood: Objective, start: np.ndarray, box: Box, *, restarts: int, seed: int
+    log_likelihood: Objective,
+    start: np.ndarray,
+    box: Box,
+    *,
+    restarts: int,
+    seed: int,
+    draws: Box | None = None,
+    known: Sequence[np.ndarray] = (),
 ) -> tuple[np.ndarray, float]:
-    """The best ``(theta, log-likelihood)`` over *start* and *restarts* seeded uniform draws inside *box*."""
+    """The best ``(theta, log-likelihood)`` inside *box* over *start*, the *known* starts and *restarts* seeded draws.
+
+    The draws are uniform in *draws*, absent in the whole *box*.
+    """
 
     def negative(u: np.ndarray) -> tuple[float, np.ndarray]:
         value, gradient = log_likelihood(box.theta(u))
         return -value, -gradient * box.slope(u)
 
     rng = np.random.default_rng(seed)
-    starts = [box.u(start)] + [box.u(rng.uniform(box.lo, box.hi)) for _ in range(restarts)]
+    drawn = draws or box
+    starts = [box.u(t) for t in (start, *known, *(rng.uniform(drawn.lo, drawn.hi) for _ in range(restarts)))]
     best = min(
         (minimize_lbfgs(negative, u0, rtol=0.0, atol=1e-8) for u0 in starts),
         key=lambda m: m.fun if np.isfinite(m.fun) else np.inf,
